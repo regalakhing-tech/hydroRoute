@@ -41,6 +41,7 @@
             const data = await boundaries;
             return H ? H.outline(y, x, data.features || []) : null;
         };
+        // Feature [Location detection]: Customer address pin: fills barangay, street and an empty landmark from the outline and OpenStreetMap.
         // Barangay, as on the ALAB resident map: the bundled outline gives a first answer at once (inside, or the nearest
         // edge within 1.5 km), then an exact OpenStreetMap name for the pin replaces it.
         const fillFromPin = async (y, x) => {
@@ -81,6 +82,7 @@
         };
         const tones = {precise: ['Precise', 'bg-emerald-50 text-emerald-800 ring-emerald-100'], approximate: ['Approximate', 'bg-amber-50 text-amber-800 ring-amber-100'],
             low: ['Low accuracy', 'bg-rose-50 text-rose-800 ring-rose-100'], outside: ['Outside Hamtic', 'bg-rose-50 text-rose-800 ring-rose-100'], searching: ['Locating…', 'bg-sky-50 text-sky-800 ring-sky-100']};
+        // Feature [Location detection]: Shows the Precise / Approximate / Low accuracy tag beside the address map.
         const badge = kind => {
             if (!quality) return;
             quality.hidden = !kind;
@@ -111,6 +113,7 @@
             const y = Number(lat.value), x = Number(lng.value);
             if (inside(y, x)) choose(y, x, 'manual'); else if (lat.value && lng.value) say('Those coordinates are outside Hamtic.');
         }));
+        // Feature [Location detection]: "Detect my location" on the address page: live best-fix GPS with the pin and circle following each better fix.
         // Live GPS detection, as on the ALAB resident map: watch fresh high-accuracy fixes for up to 15 s, keep the best one
         // (inside Hamtic first, then the smallest accuracy circle), move the pin and circle with every better fix, and stop
         // early at 20 m. Laptops often guess from Wi-Fi, so a rough fix says so and asks for a drag.
@@ -165,7 +168,7 @@
         const refresh = async () => {
             const mine = ++seq;
             const params = new URLSearchParams();
-            for (const [k, v] of new FormData(form)) if (k !== '_token' && k !== 'request_key') params.append(k, v);
+            for (const [k, v] of new FormData(form)) if (k !== '_token' && k !== 'request_key' && typeof v === 'string') params.append(k, v);
             try {
                 const body = await getJson(form.dataset.liveQuote + '?' + params);
                 if (mine !== seq) return;
@@ -218,8 +221,10 @@
     // Waits while someone is typing, has a dialog open or has unsaved changes in a form.
     const main = () => $('#main-content');
     document.addEventListener('input', event => { const form = event.target.closest?.('form'); if (form && main()?.contains(form)) form.dataset.dirty = 'yes'; });
+    // Feature [Background refresh]: True while the user is typing, has a dialog open or has unsaved changes; refresh waits.
     const busy = () => !!$('dialog[open]') || !!window.Swal?.isVisible?.() || !!main()?.querySelector('form[data-dirty="yes"]')
         || (document.activeElement?.matches('input,textarea,select') && main()?.contains(document.activeElement));
+    // Feature [Background refresh]: Fetches the page and swaps the main content in place, keeping scroll, filters and the map.
     const softRefresh = async () => {
         const current = main();
         if (!current) { location.reload(); return; }
@@ -240,6 +245,7 @@
         window.scrollTo(0, y);
         document.dispatchEvent(new CustomEvent('hydro:refreshed'));
     };
+    // Feature [Background refresh]: One poller per page: checks a small version endpoint and refreshes in the background when it changes.
     if ($('[data-poll-url]')) {
         const seconds = Number($('[data-poll-url]').dataset.pollSeconds || 30);
         let failures = 0, timer = 0, running = false;
@@ -356,6 +362,7 @@
         return 2 * r * Math.asin(Math.sqrt(h));
     };
 
+    // Feature [Rider road map]: Draws the road route on a Leaflet map, lists turn-by-turn steps and redraws after 150 m or 60 s.
     // Rider road map: the server picks the destination (next open stop, else the station); redraw after 150 m or 60 s.
     const routeBox = $('[data-route-map]');
     const route = (() => {
@@ -397,6 +404,7 @@
                     draw(d);
                 } catch { if (mine === seq) say('Road route unavailable right now. Use the address and landmark.'); }
             },
+            // Feature [Rider road map]: Moves the rider dot and its GPS accuracy circle on the road map.
             // Rider dot plus its GPS accuracy circle, as on the ALAB resident map.
             position(here) {
                 if (!me || !window.L) return;
@@ -414,12 +422,14 @@
         let last = null, lastSent = 0;
         // Looked up each time: a background refresh replaces these elements.
         const status = {set textContent(text) { const el = $('[data-location-status]'); if (el) el.textContent = text; }};
+        // Feature [Distance travelled]: Per-trip km counter kept on the phone (localStorage).
         // Distance travelled on this trip (plan M11), summed from fixes of 100 m accuracy or better; kept on this phone per trip.
         const store = 'hamtic-trip-km:' + tracker.dataset.riderTrack;
         let trail = {km: 0, at: null};
         try { trail = {...trail, ...JSON.parse(localStorage.getItem(store) || '{}')}; } catch { /* storage blocked: count from now */ }
         const showTravelled = () => { const el = $('[data-travelled]'); if (el) el.textContent = trail.km.toFixed(1) + ' km travelled'; };
         document.addEventListener('hydro:refreshed', showTravelled);
+        // Feature [Distance travelled]: Adds the distance since the last good fix; skips jitter under 25 m and jumps over 5 km.
         const addTravelled = here => {
             if (here.acc > 100) return;
             const step = trail.at ? meters(trail.at, here) : 0;
@@ -432,6 +442,7 @@
         showTravelled();
         // The last fix also fills forms that arrive with a background refresh (arrival, re-plan), so they work at once.
         let lastFix = null;
+        // Feature [Background refresh]: Refills GPS fields in forms that arrive with a background refresh.
         const fillGeo = here => {
             $$('[data-geo="latitude"]').forEach(i => { i.value = here.lat.toFixed(6); });
             $$('[data-geo="longitude"]').forEach(i => { i.value = here.lon.toFixed(6); });
@@ -439,6 +450,7 @@
             $$('[data-geo-fallback]').forEach(i => { i.required = false; });
         };
         document.addEventListener('hydro:refreshed', () => { if (lastFix) fillGeo(lastFix); });
+        // Feature [Rider road map]: Each GPS fix updates the map, the km counter and the arrival forms, and shares the position every 30 s or 50 m.
         navigator.geolocation.watchPosition(async pos => {
             const here = {lat: pos.coords.latitude, lon: pos.coords.longitude, acc: Math.round(pos.coords.accuracy)};
             lastFix = here;

@@ -5,6 +5,7 @@
 -- Requires 20261122000200_rider_edit_station_lifecycle.sql. Paste the whole file into the Supabase SQL Editor.
 begin;
 
+-- Feature [Daily refill limit]: Review fix: a cancelled order that already reached preparing still uses that day's stock.
 -- Replaces 20261122000100: an order that reached preparation used its water even if it was cancelled afterwards.
 create or replace function private.daily_refills_booked(sid uuid, d date, skip uuid) returns int language sql stable security definer set search_path = '' as $$
  select coalesce(sum(o.expected_empties), 0)::int from public.orders o
@@ -13,6 +14,7 @@ create or replace function private.daily_refills_booked(sid uuid, d date, skip u
    or (o.status = 'cancelled' and exists (select 1 from public.order_status_logs l where l.order_id = o.id and l.to_status = 'preparing')))
 $$;
 
+-- Feature [Batch capacity scheduling]: Review fix: the cancel window starts when the order is committed, so a held repeat gets its full window.
 -- Replaces 20261122000100: the cancel window starts when an order is committed, so a held repeat gets its full window
 -- when the customer confirms it, not when the hold was created.
 create or replace function private.orders_capacity_guard() returns trigger language plpgsql security definer set search_path = '' as $$
@@ -37,6 +39,7 @@ begin
  return new;
 end $$;
 
+-- Feature [Batch capacity scheduling]: Confirming a held repeat order rechecks station, date, slot and refill limit with clear messages.
 -- Replaces 20261120000100: a held repeat is a new commitment, so it must pass today's checks when confirmed.
 create or replace function public.confirm_duplicate(p_order_id uuid, p_expected_version int, p_request_key uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare r jsonb; payload jsonb := jsonb_build_object('order_id', p_order_id, 'expected_version', p_expected_version); o public.orders; sch jsonb; v int; cap_msg text;
@@ -73,6 +76,7 @@ begin
   private.envelope(jsonb_build_object('order_id', p_order_id, 'status', sch->>'status', 'version', v)));
 end $$;
 
+-- Feature [Cancelled filter]: Station orders cancelled in the last 30 days (newest first, at most 200) for the Cancelled filter.
 -- Order queue "Cancelled" filter: the station's orders cancelled in the last 30 days (newest first, at most 200).
 create or replace function public.get_cancelled_orders(p_station_id uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin

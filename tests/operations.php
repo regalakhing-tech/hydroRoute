@@ -71,6 +71,17 @@ $db->results['verify_payment'] = ['ok' => true, 'data' => ['state' => 'verified'
 $post(['payment_id' => PAY, 'expected_version' => '1', 'note' => 'Counted']);
 $ops->verifyPayment();
 check($last('verify_payment')[2]['p_payload'] === ['note' => 'Counted'], 'Cash verification');
+$db->results['verify_gcash_payment'] = ['ok' => true, 'data' => ['state' => 'verified']];
+$post(['order_id' => OR1, 'expected_version' => '3']);
+$ops->verifyGcash();
+check($last('verify_gcash_payment')[2]['p_order_id'] === OR1 && $last('verify_gcash_payment')[2]['p_expected_version'] === 3 && str_contains($flash()['message'], 'GCash payment verified'), 'GCash verification');
+$db->results['save_station_gcash'] = ['ok' => true, 'data' => ['station_id' => ST, 'accepts_gcash' => false]];
+$post(['remove' => '1']);
+$ops->saveGcash();
+check(array_key_exists('p_qr_image', $last('save_station_gcash')[2]) && $last('save_station_gcash')[2]['p_qr_image'] === null && $last('save_station_gcash')[2]['p_station_id'] === ST, 'Removing the GCash QR sends null for the session station');
+$post([]);
+$ops->saveGcash();
+check($last('save_station_gcash')[2]['p_qr_image'] === '', 'A missing QR file reaches the database as empty, which refuses it');
 $db->results['set_customer_classification'] = ['ok' => true, 'data' => ['classification' => 'institution']];
 $post(['customer_id' => OR1, 'classification' => 'institution', 'expected_version' => '']);
 $ops->classify();
@@ -135,6 +146,18 @@ $_GET = ['order' => OR1];
 $page = $ui->page('station-admin', 'orders')->body;
 check(str_contains($page, 'Priority score') && str_contains($page, 'Overdue') && str_contains($page, 'href="/station-admin/orders?order=' . OR1 . '"') && str_contains($page, 'data-poll-version="' . Workspace::fingerprint($queue) . '"'), 'Queue shows priority, overdue and order links');
 check(str_contains($page, 'action="/station-admin/payments/verify"') && str_contains($page, 'action="/station-admin/orders/fee-review"') && str_contains($page, 'action="/station-admin/orders/complete"'), 'Order panel offers cash verification, fee review and completion');
+$cashOrder = $db->results['get_station_order'];
+$db->results['get_station_order']['data']['order'] = ['status' => 'confirmed', 'payment_method' => 'gcash'] + $cashOrder['data']['order'];
+$db->results['get_station_order']['data']['payment'] = null;
+$db->tables['gcash_proofs'] = [['order_id' => OR1, 'reference' => '1234567891011', 'proof_image' => 'data:image/jpeg;base64,PROOF', 'created_at' => '2026-11-29T01:00:00+00:00']];
+$page = $ui->page('station-admin', 'orders')->body;
+check(str_contains($page, '1234567891011') && str_contains($page, 'src="data:image/jpeg;base64,PROOF"') && str_contains($page, 'action="/station-admin/payments/verify-gcash"')
+    && !str_contains($page, 'action="/station-admin/orders/start"'), 'Unverified GCash order shows the proof and Verify, and hides Start preparing');
+$db->results['get_station_order'] = $cashOrder;
+$db->tables['station_gcash'] = [['station_id' => ST, 'qr_image' => 'data:image/png;base64,MYQR']];
+$page = $ui->page('station-admin', 'settings-profile')->body;
+check(str_contains($page, 'action="/station-admin/settings/gcash"') && str_contains($page, 'enctype="multipart/form-data"') && str_contains($page, 'src="data:image/png;base64,MYQR"')
+    && str_contains($page, 'Stop taking GCash') && str_contains($page, 'data-crop-qr="#qr-cropper"') && str_contains($page, 'data-qr-handle'), 'Station profile shows the GCash QR with replace, crop and remove');
 $db->results['get_dispatch_queue'] = ['ok' => true, 'data' => ['ready_delivery' => [], 'ready_pickup' => [], 'collected' => [], 'delivered' => [], 'reviews' => [],
     'riders' => [['id' => RID, 'name' => 'Rider One', 'vehicle' => 'Tricycle', 'plate_number' => 'ANT 1', 'capacity' => 15, 'enabled' => true, 'free' => true, 'version' => 1, 'trips_today' => 0]],
     'trips' => [], 'payments' => []]];

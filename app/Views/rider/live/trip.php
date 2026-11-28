@@ -18,6 +18,7 @@ $t = $live['trip']; $stops = $live['stops'];
 $open = array_values(array_filter($stops, fn($s) => in_array($s['state'], ['pending','arrived'], true)));
 $stop = $open[0] ?? null; $next = $open[1] ?? null;
 $done = count($stops) - count($open);
+// Feature [Rider road map]: Road map panel markup: canvas kept across background refreshes, summary line and directions list.
 // Road route on OpenStreetMap; live.js asks /rider/trips/route (destination chosen by the server) and redraws as the rider moves.
 $routeMap = '<section class="panel space-y-3 p-4" data-route-map data-route-url="/rider/trips/route"><div class="flex flex-wrap items-center justify-between gap-2"><h2 class="flex items-center gap-2 font-semibold">' . U::icon('pin', 'size-4 text-water') . ($stop === null ? 'Road back to the station' : 'Road map to this stop') . '</h2><span class="text-sm text-muted" data-route-summary aria-live="polite">Finding the road route…</span></div>'
     . '<div id="route-canvas" data-keep data-route-canvas class="h-64 overflow-hidden rounded-xl border border-line bg-foam md:h-80" role="img" aria-label="Road route map"></div>'
@@ -64,6 +65,7 @@ $routeMap = '<section class="panel space-y-3 p-4" data-route-map data-route-url=
     <div class="space-y-3 rounded-xl border border-line bg-white p-3.5">
         <p class="flex items-center gap-2 text-sm font-semibold"><?= U::icon('credit','size-4.5 text-water') ?>Collect payment<span class="ml-auto font-bold text-water"><?= U::money($due) ?></span></p>
         <?php if (($a['fee_decision'] ?? '') === 'lowered'): ?><p class="text-xs text-emerald-700">Delivery fee lowered after measuring the distance.</p><?php elseif (($a['fee_decision'] ?? '') === 'flagged'): ?><p class="text-xs text-amber-700">Collect the quoted amount; the station will review the distance.</p><?php endif ?>
+        <?php if (($o['payment_method'] ?? 'cash') === 'gcash'): ?><p class="text-xs text-emerald-700">Paid by GCash. Collect no cash; leave cash received at 0.00.</p><?php endif ?>
         <div class="grid grid-cols-2 gap-3"><?= U::field('Cash received','tendered',number_format($due, 2, '.', ''),'number',['id'=>'cash-received','class'=>'no-spin','min'=>number_format($due, 2, '.', ''),'step'=>'0.01','data-amount-due'=>$due,'inputmode'=>'decimal','required'=>true]) ?><div><label class="label" for="cash-change">Change</label><output id="cash-change" class="flex min-h-11 items-center rounded-lg bg-foam px-3.5 text-lg font-bold" aria-live="polite">0.00</output></div></div>
     </div>
     <div class="flex items-center justify-between gap-3 rounded-xl border border-line bg-white p-3.5"><label class="flex items-center gap-2 text-sm font-semibold" for="empties-collected"><?= U::icon('refresh','size-4.5 text-water') ?>Empties collected</label><div class="flex shrink-0 items-center gap-1 rounded-full border border-line bg-mist p-1"><?= U::btn('','','ghost','minus',['data-step'=>'-1','data-counter'=>'empties-collected','aria-label'=>'Collect one fewer empty container','class'=>'size-9 min-h-9 rounded-full border-0 px-0']) ?><input id="empties-collected" name="empties" class="no-spin w-10 rounded bg-transparent text-center text-lg font-bold focus-visible:outline-offset-1" type="number" min="0" max="9999" value="<?= (int) $o['expected_empties'] ?>" inputmode="numeric"><?= U::btn('','','primary','plus',['data-step'=>'1','data-counter'=>'empties-collected','aria-label'=>'Collect one more empty container','class'=>'size-9 min-h-9 rounded-full px-0']) ?></div></div>
@@ -74,6 +76,7 @@ $routeMap = '<section class="panel space-y-3 p-4" data-route-map data-route-url=
 </section>
 <?php if ($o['latitude'] !== null): ?><?= $routeMap ?><?php endif ?>
 <?php $pendingCount = count(array_filter($open, static fn (array $s): bool => $s['state'] === 'pending')); if ($pendingCount >= 2): ?>
+<?php /* Feature [Re-plan stops]: "Re-plan from here" form on the trip page. */ ?>
 <?= F::open('/rider/trips/replan', ['trip_id' => $t['id']], ['class' => 'panel flex flex-wrap items-center justify-between gap-3 p-4']) ?><input type="hidden" name="latitude" data-geo="latitude"><input type="hidden" name="longitude" data-geo="longitude">
 <p class="text-sm text-muted"><strong class="block text-ink">Changed your route?</strong>Re-plan the <?= $pendingCount ?> remaining stops nearest-first from where you are now.</p>
 <?= U::btn('Re-plan from here', '', 'secondary', 'refresh', ['type' => 'submit', 'data-confirm' => 'Re-plan the remaining stops from your current location?']) ?></form>

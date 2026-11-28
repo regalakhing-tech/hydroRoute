@@ -19,6 +19,7 @@ final class EmailOutbox
     {
     }
 
+    // Feature [Order emails]: Builds the sender from config; returns null in preview mode or when mail is not set up.
     public static function fromConfig(Gateway $db, array $config): ?self
     {
         if (!empty($config['app']['preview'])) return null; // preview (sample data) never sends real email, from any entry point
@@ -27,6 +28,7 @@ final class EmailOutbox
         return new self($db, $mailer->sendNotice(...), (string) $config['app']['url']);
     }
 
+    // Feature [Order emails]: Claims due emails, sends each one and reports the result back; never throws.
     /** @return array{sent: int, failed: int} */
     public function flush(int $limit = 5): array
     {

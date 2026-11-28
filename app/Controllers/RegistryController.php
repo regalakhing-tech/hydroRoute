@@ -93,6 +93,7 @@ final class RegistryController extends Controller
         return $this->inviteOwner($back, $registration['owner_email'], $registration['owner_name'], $registration['station_id'], $registration['station_name'], 'Invitation sent again.');
     }
 
+    // Feature [Station suspend and remove]: POST /super-admin/stations/status: validates the action and reason, then calls set_station_status.
     /** Suspend, remove (archive) or reactivate a registered station; the database enforces every rule. */
     public function stationStatus(): Response
     {

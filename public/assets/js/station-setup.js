@@ -23,6 +23,7 @@
     let boundaries = null;
     let lookup = 0;
 
+    // Feature [Location detection]: Station map: moves the pin and draws the accuracy circle.
     const showPin = (lat, lng, accuracy = null) => {
       if (!map) return;
       if (marker) marker.setLatLng([lat, lng]);
@@ -41,6 +42,7 @@
       quality.className = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ' + tones[kind][1];
       quality.textContent = tones[kind][0];
     };
+    // Feature [Location detection]: Station pin: fills the profile barangay and an empty address from the outline and OpenStreetMap.
     // ALAB-style barangay: the bundled outline answers at once, an exact OpenStreetMap name for the pin wins.
     const detectBarangay = async (lat, lng) => {
       if (!H || !barangaySelect) return;
@@ -70,6 +72,7 @@
         if (addressBox && addressBox.value.trim() === '' && name) addressBox.value = [body.data.street, name, 'Hamtic, Antique'].filter(Boolean).join(', ');
       } catch { /* the outline answer stays */ }
     };
+    // Feature [Location detection]: Station pin chosen by click, drag, typing or GPS: updates the fields and detects the barangay.
     const choosePin = (lat, lng, accuracy = null) => {
       if (!inBounds(lat, lng)) {
         status.textContent = 'Choose a location within the Hamtic coordinate bounds.';
@@ -234,5 +237,69 @@
     };
     enabled.addEventListener('change', update);
     update();
+  });
+
+  // Feature [GCash payment]: Crop the uploaded GCash QR to a square before it is sent. Browsers that read QR codes
+  // (BarcodeDetector, for example Chrome on Android) place the box on the code; anyone can drag or resize it.
+  document.querySelectorAll('input[type="file"][data-crop-qr]').forEach(input => {
+    const editor = document.querySelector(input.dataset.cropQr);
+    const stage = editor?.querySelector('[data-qr-stage]'), img = editor?.querySelector('[data-qr-source]');
+    const frame = editor?.querySelector('[data-qr-box]'), status = editor?.querySelector('[data-qr-status]');
+    if (!editor || !stage || !img || !frame || !window.DataTransfer || !window.URL?.createObjectURL) return;
+    let box = null, drag = null, url = '';
+    const W = () => img.naturalWidth, H = () => img.naturalHeight;
+    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+    const fit = b => { const s = clamp(b.s, Math.min(40, W(), H()), Math.min(W(), H())); return { s, x: clamp(b.x, 0, W() - s), y: clamp(b.y, 0, H() - s) }; };
+    const centred = s => fit({ s, x: (W() - s) / 2, y: (H() - s) / 2 });
+    const draw = () => Object.assign(frame.style, { left: box.x / W() * 100 + '%', top: box.y / H() * 100 + '%', width: box.s / W() * 100 + '%', height: box.s / H() * 100 + '%' });
+    const crop = () => {
+      const out = Math.min(Math.round(box.s), 1024), canvas = document.createElement('canvas');
+      canvas.width = canvas.height = out;
+      const context = canvas.getContext('2d');
+      if (!context) return; // keep the original file
+      context.drawImage(img, box.x, box.y, box.s, box.s, 0, 0, out, out);
+      canvas.toBlob(blob => {
+        if (!blob) return;
+        const list = new DataTransfer();
+        list.items.add(new File([blob], 'gcash-qr.png', { type: 'image/png' }));
+        input.files = list.files; // no change event, so the editor keeps the original image for re-cropping
+      }, 'image/png');
+    };
+    input.addEventListener('change', async () => {
+      const file = input.files[0];
+      editor.hidden = true;
+      if (!file || !file.type.startsWith('image/')) return;
+      if (url) URL.revokeObjectURL(url);
+      img.src = url = URL.createObjectURL(file);
+      try { await img.decode(); } catch { return; }
+      box = centred(Math.min(W(), H()) * 0.8);
+      status.textContent = 'Drag the box over the QR code. Drag the corner dot to resize.';
+      try {
+        const [code] = 'BarcodeDetector' in window ? await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(img) : [];
+        if (code) {
+          const r = code.boundingBox, s = Math.max(r.width, r.height) * 1.12; // a little white margin helps scanners
+          box = fit({ s, x: r.x + r.width / 2 - s / 2, y: r.y + r.height / 2 - s / 2 });
+          status.textContent = 'QR code found and cropped. Drag the box or its corner dot to adjust.';
+        }
+      } catch { /* this browser cannot read QR codes: crop by hand */ }
+      editor.hidden = false;
+      draw();
+      crop();
+    });
+    stage.addEventListener('pointerdown', event => {
+      if (!box || !frame.contains(event.target)) return;
+      event.preventDefault();
+      stage.setPointerCapture?.(event.pointerId);
+      drag = { resize: event.target.matches('[data-qr-handle]'), x: event.clientX, y: event.clientY, box: { ...box }, scale: img.clientWidth / W() || 1 };
+    });
+    stage.addEventListener('pointermove', event => {
+      if (!drag) return;
+      const dx = (event.clientX - drag.x) / drag.scale, dy = (event.clientY - drag.y) / drag.scale, b = drag.box;
+      box = drag.resize ? fit({ ...b, s: Math.min(b.s + Math.max(dx, dy), W() - b.x, H() - b.y) }) : fit({ ...b, x: b.x + dx, y: b.y + dy });
+      draw();
+    });
+    const end = () => { if (drag) { drag = null; crop(); } };
+    stage.addEventListener('pointerup', end);
+    stage.addEventListener('pointercancel', end);
   });
 })();

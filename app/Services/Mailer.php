@@ -64,12 +64,14 @@ HTML);
         return $mail;
     }
 
+    // Feature [Order emails]: Sends one order-update email.
     /** Order and reservation updates from the email outbox (plain notice plus a button to the order). */
     public function sendNotice(string $to, string $name, string $subject, string $body, string $link): void
     {
         $this->noticeEmail($to, $name, $subject, $body, $link)->send();
     }
 
+    // Feature [Order emails]: Builds the order-update email (notice text plus an "Open" button) without sending it.
     public function noticeEmail(string $to, string $name, string $subject, string $body, string $link): PHPMailer
     {
         $mail = $this->message($to, $name, $subject);

@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Response;
+use App\Services\Checkout;
 use App\Services\CurrentUser;
 use App\Services\Gateway;
 use App\Services\Geocoder;
@@ -20,6 +21,7 @@ final class StationOpsController extends LiveController
         parent::__construct($db, $current);
     }
 
+    // Feature [Location detection]: GET /station-admin/settings/reverse: street, barangay candidates and landmark for the station pin.
     /** GET /station-admin/settings/reverse?lat=&lng=: street, barangay candidates and landmark for the station pin (coordinates only are sent). */
     public function reverse(): Response
     {
@@ -69,6 +71,19 @@ final class StationOpsController extends LiveController
             static fn (): array => ['success', 'Cash verified.', null]);
     }
 
+    // Feature [GCash payment]: POST /station-admin/payments/verify-gcash: the owner found the payment in the station's GCash app.
+    public function verifyGcash(): Response { return $this->step('verify_gcash_payment', 'GCash payment verified. You can start preparing the order.'); }
+
+    // Feature [GCash payment]: POST /station-admin/settings/gcash: saves the GCash QR customers pay at checkout, or removes it (cash only).
+    public function saveGcash(): Response
+    {
+        $remove = ($_POST['remove'] ?? '') === '1';
+        return $this->mutate(self::ROLE, '/station-admin/settings', 'save_station_gcash',
+            static fn (array $user): array => ['p_station_id' => self::station($user), 'p_qr_image' => $remove ? null : Checkout::image($_FILES['qr_image'] ?? null),
+                'p_request_key' => self::uuid($_POST['request_key'] ?? null)],
+            static fn (): array => ['success', $remove ? 'GCash removed. Customers pay cash only.' : 'GCash QR saved. Customers can now pay with GCash.', null]);
+    }
+
     public function resolveReview(): Response
     {
         return $this->mutate(self::ROLE, self::back_path(), 'resolve_order_review',
@@ -77,6 +92,7 @@ final class StationOpsController extends LiveController
             static fn (): array => ['success', 'Alert resolved.', null]);
     }
 
+    // Feature [Batch delivery]: Station "Send trip" button: posts the chosen rider and orders to dispatch_trip, which enforces the batch ceiling.
     public function dispatch(): Response
     {
         return $this->mutate(self::ROLE, '/station-admin/deliveries', 'dispatch_trip',
@@ -111,6 +127,7 @@ final class StationOpsController extends LiveController
             static fn (array $d): array => ['success', 'Customer saved as ' . $d['classification'] . '.', null]);
     }
 
+    // Feature [Rider editing]: POST /station-admin/riders/save from the Edit dialog: name, phone, vehicle, plate, capacity, enabled.
     public function saveRider(): Response
     {
         $back = ($_POST['back'] ?? '') === '/station-admin/drivers' ? '/station-admin/drivers' : '/station-admin/deliveries';
@@ -127,6 +144,7 @@ final class StationOpsController extends LiveController
             static fn (): array => ['success', 'Driver details saved.', null]);
     }
 
+    // Feature [Daily refill limit]: POST /station-admin/schedules/capacity: saves one date's refill limit through save_capacity_day.
     /** One date's refill limit; a blank limit clears the override so the station default applies. */
     public function saveCapacityDay(): Response
     {

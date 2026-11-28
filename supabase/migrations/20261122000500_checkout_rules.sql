@@ -3,6 +3,7 @@
 -- Requires 20261122000400_email_outbox_resequence.sql. Paste the whole file into the Supabase SQL Editor.
 begin;
 
+-- Feature [Good to know rules]: Adds the station rules (cancel minutes, trip size, daily refills, booking days, max items) to the checkout data.
 -- Replaces 20261122000100: adds 'rules'. Slots stay times only, with no customer details.
 create or replace function public.get_booked_slots(p_station_id uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare today date := (now() at time zone 'Asia/Manila')::date; cfg public.station_settings; days int;

@@ -20,6 +20,7 @@ final class RoadRouter
         $this->fetch = $fetch ?? self::curl(...);
     }
 
+    // Feature [Rider road map]: Asks OSRM for the road path, distance, time and turn steps between two points (coordinates only leave the server).
     /**
      * @param array{0: float, 1: float} $from [lat, lng]
      * @param array{0: float, 1: float} $to [lat, lng]
@@ -47,6 +48,7 @@ final class RoadRouter
         return ['distance_m' => (int) round((float) ($route['distance'] ?? 0)), 'duration_s' => (int) round((float) ($route['duration'] ?? 0)), 'path' => $path, 'steps' => $steps];
     }
 
+    // Feature [Rider road map]: Turns one OSRM maneuver into a plain sentence such as "Turn left onto Rizal Street".
     /** OSRM gives maneuvers, not sentences: "Turn left onto Rizal Street". */
     public static function instruction(array $step): string
     {
@@ -68,6 +70,7 @@ final class RoadRouter
         };
     }
 
+    // Feature [Rider road map]: HTTPS-only GET to the routing server with short timeouts and a size cap.
     private static function curl(string $url): string
     {
         $handle = curl_init($url);

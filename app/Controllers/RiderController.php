@@ -15,12 +15,14 @@ final class RiderController extends LiveController
 {
     private readonly RoadRouter $router;
 
+    // Feature [Rider road map]: Takes an optional RoadRouter so tests can inject a fake routing server.
     public function __construct(Gateway $db, CurrentUser $current, ?RoadRouter $router = null)
     {
         parent::__construct($db, $current);
         $this->router = $router ?? new RoadRouter((string) (getenv('OSRM_URL') ?: 'https://router.project-osrm.org'));
     }
 
+    // Feature [Rider road map]: GET /rider/trips/route: road route from the rider to the next open stop, or back to the station after the last stop.
     /**
      * GET /rider/trips/route?lat=&lng=: road route from the rider (or the station, without GPS) to the next open stop
      * of their own active trip, or back to the station once every stop has a result. The destination always comes
@@ -57,6 +59,7 @@ final class RiderController extends LiveController
         });
     }
 
+    // Feature [Rider road map]: Straight-line distance in metres (haversine) used to pick the route origin.
     private static function meters(array $a, array $b): float
     {
         $rad = M_PI / 180;
@@ -64,6 +67,7 @@ final class RiderController extends LiveController
         return 2 * 6371000 * asin(min(1.0, sqrt($h)));
     }
 
+    // Feature [Rider road map]: Accepts a GPS point only if it lies in Antique province; anything else is ignored.
     /** A coordinate pair inside Antique province (the service area plus a margin), or null. */
     private static function point(mixed $lat, mixed $lng): ?array
     {
@@ -112,6 +116,7 @@ final class RiderController extends LiveController
             static fn (): array => ['success', 'Trip closed. Welcome back!', null]);
     }
 
+    // Feature [Re-plan stops]: POST /rider/trips/replan: sends the rider's position to resequence_trip.
     /** "Re-plan from here": reorder the remaining stops nearest-first from the rider's current position (plan M11). */
     public function replan(): Response
     {

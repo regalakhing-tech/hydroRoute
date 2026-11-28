@@ -75,6 +75,7 @@ return static function (Router $router, array $config): void {
         $router->get($path, static fn () => $ui->page($page['role'], $page['screen']));
     }
     $router->get('/api/health', [$system, 'health']);
+    // Feature [Order emails]: POST /jobs/email for a scheduler; needs the X-Job-Key header to match JOB_SECRET (24+ characters).
     // Scheduler hook for the email outbox (for example Supabase pg_net or any cron). Disabled unless JOB_SECRET is set.
     $router->post('/jobs/email', static function () use ($supabase, $config): App\Core\Response {
         $secret = (string) getenv('JOB_SECRET');

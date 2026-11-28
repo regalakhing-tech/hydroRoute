@@ -62,6 +62,7 @@ final class Workspace
 
     // Customer -------------------------------------------------------------------------------------
 
+    // Feature [Time slots]: Checkout page data, including booked slots, refills left and station rules from get_booked_slots.
     public function checkout(array $query): array
     {
         $stationId = is_string($query['station'] ?? null) ? strtolower($query['station']) : '';
@@ -95,7 +96,7 @@ final class Workspace
             $booked = []; // Checkout still works; a taken time is then refused when the order is placed.
         }
         return ['station' => $station, 'availability' => is_array($availability) ? $availability : [], 'products' => $known, 'addresses' => $addresses,
-            'items' => $items, 'form' => $form, 'quote' => $quote, 'fees' => $fees,
+            'items' => $items, 'form' => $form, 'quote' => $quote, 'fees' => $fees, 'gcash' => $this->gcashQr($stationId),
             'booked' => ['slots' => array_values(array_filter((array) ($booked['slots'] ?? []), 'is_string')), 'refills_left' => (array) ($booked['refills_left'] ?? []),
                 'rules' => (array) ($booked['rules'] ?? [])]];
     }
@@ -157,6 +158,7 @@ final class Workspace
         return $this->call('list_customer_orders', ['p_filters' => ['group' => $group], 'p_cursor' => (object) []]);
     }
 
+    // Feature [Change the time]: Order page data; adds open windows and taken slots when the order can still be moved.
     public function order(mixed $id): array
     {
         if (!is_string($id) || preg_match('/^[0-9a-f-]{36}$/D', $id) !== 1) return ['error_code' => 'not_found'];
@@ -185,6 +187,7 @@ final class Workspace
         return $this->call('get_station_overview', ['p_station_id' => $this->stationId()]);
     }
 
+    // Feature [Background refresh]: Short hash of the order queue; a change tells open pages to refresh.
     /** Changes whenever an order enters, leaves or changes in any queue list; drives page reloads. */
     public static function fingerprint(array $queue): string
     {
@@ -196,6 +199,7 @@ final class Workspace
         return substr(hash('sha256', implode('|', $rows)), 0, 16);
     }
 
+    // Feature [Cancelled filter]: Order queue data plus the cancelled list (empty if the call fails).
     public function queue(): array
     {
         $queue = $this->call('get_preparation_queue', ['p_station_id' => $this->stationId()]);
@@ -217,7 +221,22 @@ final class Workspace
     public function stationOrder(mixed $id): array
     {
         if (!is_string($id) || preg_match('/^[0-9a-f-]{36}$/D', $id) !== 1) return ['error_code' => 'not_found'];
-        return $this->call('get_station_order', ['p_order_id' => $id], ['not_found']);
+        $order = $this->call('get_station_order', ['p_order_id' => $id], ['not_found']);
+        // Feature [GCash payment]: The reference and screenshot the customer sent (only this station's admins can read them).
+        if (($order['order']['payment_method'] ?? 'cash') === 'gcash') {
+            $order['gcash'] = $this->db->select('gcash_proofs', ['select' => 'reference,proof_image,created_at', 'order_id' => 'eq.' . $id], $this->token())[0] ?? null;
+        }
+        return $order;
+    }
+
+    // Feature [GCash payment]: The station's GCash QR as a data URL, or null when it takes cash only (or before 20261129000100 is applied).
+    public function gcashQr(string $stationId): ?string
+    {
+        try {
+            return $this->db->select('station_gcash', ['select' => 'qr_image', 'station_id' => 'eq.' . $stationId], $this->token())[0]['qr_image'] ?? null;
+        } catch (RuntimeException) {
+            return null;
+        }
     }
 
     public function customers(string $search): array

@@ -46,7 +46,7 @@ return static function (Router $router, Gateway $db, CurrentUser $current): void
     foreach ([
         'orders/start' => 'start', 'orders/ready' => 'ready', 'orders/complete' => 'complete', 'orders/cancel' => 'cancel',
         'orders/reattempt' => 'reattempt', 'orders/fee-review' => 'reviewFee', 'pickups/collect' => 'collectPickup',
-        'payments/verify' => 'verifyPayment', 'reviews/resolve' => 'resolveReview', 'dispatch' => 'dispatch', 'trips/close' => 'closeTrip',
+        'payments/verify' => 'verifyPayment', 'payments/verify-gcash' => 'verifyGcash', 'settings/gcash' => 'saveGcash', 'reviews/resolve' => 'resolveReview', 'dispatch' => 'dispatch', 'trips/close' => 'closeTrip',
         'customers/classify' => 'classify', 'riders/save' => 'saveRider', 'notifications/read' => 'readNotification', 'schedules/capacity' => 'saveCapacityDay',
     ] as $path => $action) {
         $router->post('/station-admin/' . $path, [$ops, $action]);

@@ -18,7 +18,10 @@ final class OrderController extends LiveController
         return $this->mutate('customer', $back, 'submit_order',
             static function () use ($station, $items, $form): array {
                 if ($items === []) throw new \InvalidArgumentException('items');
-                return ['p_station_id' => self::uuid($station), 'p_payload' => Checkout::payload($items, $form), 'p_request_key' => self::uuid($_POST['request_key'] ?? null)];
+                $payload = Checkout::payload($items, $form);
+                // Feature [GCash payment]: The reference number and screenshot go with the order; the database checks both.
+                if ($form['payment'] === 'gcash') $payload += ['payment_method' => 'gcash', 'gcash_reference' => $form['gcash_reference'], 'gcash_proof' => Checkout::image($_FILES['gcash_proof'] ?? null)];
+                return ['p_station_id' => self::uuid($station), 'p_payload' => $payload, 'p_request_key' => self::uuid($_POST['request_key'] ?? null)];
             },
             static fn (array $order): array => match ($order['status'] ?? '') {
                 'on_hold' => ['warning', 'This looks like a repeat of order ' . ($order['duplicate_order_no'] ?? '') . '. Confirm it below or cancel it.', self::tracking($order)],
@@ -41,12 +44,14 @@ final class OrderController extends LiveController
             static fn (array $o): array => ['success', 'Order confirmed. The station has it now.', null]);
     }
 
+    // Feature [Cancel window]: POST /customer/orders/cancel: the database decides whether the 15-minute window is still open.
     public function cancel(): Response
     {
         return $this->orderAction('cancel_order', static fn (string $id): array => ['p_reason' => self::input('reason', 500) ?: 'Cancelled by customer'],
             static fn (array $o): array => ['success', 'Order cancelled.', null]);
     }
 
+    // Feature [Change the time]: POST /customer/orders/reschedule: takes the new date and 5-minute time from the tracking page.
     public function reschedule(): Response
     {
         // The tracking form sends a date and a 5-minute time; older clients send one requested_at value.

@@ -24,6 +24,7 @@ final class StationSettingsController extends Controller
 
     public function __construct(private readonly StationSetup $setup, private readonly CurrentUser $current) {}
 
+    // Feature [Station name]: POST /station-admin/settings/profile: renames the station and updates its contact details.
     public function profile(): Response { return $this->save('profile'); }
     public function location(): Response { return $this->save('location'); }
     public function serviceAreas(): Response { return $this->save('serviceAreas'); }

@@ -59,6 +59,7 @@ final class SessionStore implements SessionHandlerInterface, SessionUpdateTimest
             $this->db->adminRpc('session_write', [
                 'p_id' => hash('sha256', $id),
                 'p_data' => $data === '' ? '' : base64_encode($data),
+                // Feature [Stay signed in]: The shared session store keeps each row for Session::ttl() seconds.
                 'p_ttl' => Session::ttl(),
             ]);
         } catch (Throwable $exception) {

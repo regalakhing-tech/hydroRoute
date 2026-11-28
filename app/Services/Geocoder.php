@@ -19,6 +19,7 @@ final class Geocoder
         $this->fetch = $fetch ?? self::curl(...);
     }
 
+    // Feature [Location detection]: Nominatim reverse lookup: street, barangay candidates (ALAB-style) and a nearby landmark.
     /** @return array{street: string, place: string, areas: list<string>, landmark: string} */
     public function reverse(float $lat, float $lng): array
     {

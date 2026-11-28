@@ -84,6 +84,7 @@ final class Registry
         return $this->db->select('drivers', $query, $token);
     }
 
+    // Feature [Rider editing]: Calls get_station_riders for the Drivers page.
     /** Drivers page rows: driver details, the rider record to edit (id, version) and any active trip. */
     public function stationRiders(string $token, string $stationId): array
     {
@@ -94,6 +95,7 @@ final class Registry
         return $result['data']['riders'];
     }
 
+    // Feature [Station suspend and remove]: Calls set_station_status and returns its envelope.
     /** Super Admin: suspend, remove (archive) or reactivate a station; returns the database envelope. */
     public function setStationStatus(string $token, string $stationId, string $status, string $expected, string $reason, string $key): array
     {

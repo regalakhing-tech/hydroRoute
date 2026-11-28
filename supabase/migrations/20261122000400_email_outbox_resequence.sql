@@ -16,6 +16,7 @@ create table if not exists private.email_outbox (
 create index if not exists email_outbox_due_idx on private.email_outbox(next_attempt_at) where status in ('pending','sending');
 revoke all on private.email_outbox from public, anon, authenticated;
 
+-- Feature [Order emails]: Queues an email for each customer order notice when the customer keeps order updates on.
 -- Customer order and reservation notices are emailed when the customer keeps "order updates" on (the default).
 -- Station-side notices (kind 'staff_...') stay in the app.
 create or replace function private.enqueue_notice_email() returns trigger language plpgsql security definer set search_path = '' as $$
@@ -31,6 +32,7 @@ end $$;
 drop trigger if exists notifications_email on public.notifications;
 create trigger notifications_email after insert on public.notifications for each row execute function private.enqueue_notice_email();
 
+-- Feature [Order emails]: Service key only: locks up to 20 due emails for two minutes and returns what the sender needs.
 -- Service key only: lock up to 20 due emails for two minutes and return what the sender needs.
 create or replace function public.claim_email_batch(p_limit int) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare rows jsonb;
@@ -47,6 +49,7 @@ begin
  return jsonb_build_object('emails', rows);
 end $$;
 
+-- Feature [Order emails]: Records a send result; failures retry after 2, 4, 8 and 16 minutes, then give up.
 create or replace function public.finish_email(p_id uuid, p_ok boolean, p_error text) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare e private.email_outbox;
 begin
@@ -64,6 +67,7 @@ begin
 end $$;
 
 -- M11 ---------------------------------------------------------------------------------------------------
+-- Feature [Re-plan stops]: SSTF from any point: nearest unvisited stop next, ties to higher priority, then order id.
 -- SSTF from any point: nearest unvisited stop next, ties to the higher priority, then the order id (as private.sstf).
 create or replace function private.sstf_from(sid uuid, oids uuid[], start_lat numeric, start_lng numeric, t timestamptz)
 returns table(order_id uuid, seq int, leg_km numeric) language plpgsql stable security definer set search_path = '' as $$
@@ -82,6 +86,7 @@ begin
  end loop;
 end $$;
 
+-- Feature [Re-plan stops]: Re-numbers a trip's pending stops nearest-first from a point; arrived and finished stops keep theirs.
 -- Reorders an active trip's pending stops from a point, reusing their stop numbers. Arrived and resolved stops keep theirs.
 create or replace function private.resequence_stops(tid uuid, from_lat numeric, from_lng numeric) returns int language plpgsql security definer set search_path = '' as $$
 declare tr public.delivery_trips; ids uuid[]; seqs int[]; s record; i int := 0;
@@ -99,6 +104,7 @@ begin
  return i;
 end $$;
 
+-- Feature [Re-plan stops]: After a failed delivery, re-plans the remaining stops from that address.
 -- After a failed stop the rider is at that address: continue with the nearest remaining stop from there.
 create or replace function private.trip_stop_failed() returns trigger language plpgsql security definer set search_path = '' as $$
 declare la numeric; lo numeric;
@@ -112,6 +118,7 @@ end $$;
 drop trigger if exists trip_orders_resequence on public.trip_orders;
 create trigger trip_orders_resequence after update of state on public.trip_orders for each row execute function private.trip_stop_failed();
 
+-- Feature [Re-plan stops]: Rider "Re-plan from here": own active trip only, from a real GPS point.
 -- Rider: "Re-plan from here" when they change course. Own active trip only; the point must be a real coordinate.
 create or replace function public.resequence_trip(p_trip_id uuid, p_latitude numeric, p_longitude numeric, p_request_key uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare tr public.delivery_trips; r jsonb; payload jsonb := jsonb_build_object('trip_id', p_trip_id, 'latitude', p_latitude, 'longitude', p_longitude); n int;

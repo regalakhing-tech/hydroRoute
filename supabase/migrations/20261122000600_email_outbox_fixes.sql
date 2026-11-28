@@ -3,6 +3,7 @@
 -- Requires 20261122000500_checkout_rules.sql. Paste the whole file into the Supabase SQL Editor.
 begin;
 
+-- Feature [Order emails]: Review fix: drops emails for customers who opted out and never makes a sixth attempt.
 -- Replaces 20261122000400: settle opted-out and exhausted rows first, then lock up to 20 due emails.
 create or replace function public.claim_email_batch(p_limit int) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare rows jsonb;

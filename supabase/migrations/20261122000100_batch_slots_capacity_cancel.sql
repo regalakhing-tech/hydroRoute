@@ -28,27 +28,32 @@ create index if not exists orders_slot_idx on public.orders(station_id, requeste
 create index if not exists orders_service_day_idx on public.orders(station_id, service_date) where status not in ('cancelled','on_hold');
 
 -- Helpers ---------------------------------------------------------------------------------------------
+-- Feature [Time slots]: Rounds a time down to its 5-minute slot (8:07 becomes 8:05).
 create or replace function private.slot_start(at_time timestamptz) returns timestamptz language sql immutable set search_path = '' as $$
  select date_bin('5 minutes', at_time, timestamptz '2000-01-01 00:00:00+00')
 $$;
 
+-- Feature [Time slots]: True when another customer's live order holds that 5-minute slot; cancelled orders free it.
 -- One customer per 5-minute slot per station. A crafted 8:07 competes with 8:05. The caller's own orders never block them.
 create or replace function private.slot_taken(sid uuid, at_time timestamptz, cid uuid) returns boolean language sql stable security definer set search_path = '' as $$
  select exists (select 1 from public.orders o where o.station_id = sid and o.schedule_mode = 'scheduled' and o.status not in ('cancelled','on_hold')
   and o.customer_id is distinct from cid and o.requested_at >= private.slot_start(at_time) and o.requested_at < private.slot_start(at_time) + interval '5 minutes')
 $$;
 
+-- Feature [Daily refill limit]: Refill limit for one date: the per-date override when set, else the station default (null means no limit).
 create or replace function private.daily_refill_limit(sid uuid, d date) returns int language sql stable security definer set search_path = '' as $$
  select coalesce((select c.gallon_limit from public.station_capacity_days c where c.station_id = sid and c.service_date = d),
   (select s.daily_gallon_limit from public.station_settings s where s.station_id = sid))
 $$;
 
+-- Feature [Daily refill limit]: Counts refill containers already promised for a date, skipping the order being changed.
 -- Refill containers (returnable items) promised for a date; completed orders keep consuming that day's stock.
 create or replace function private.daily_refills_booked(sid uuid, d date, skip uuid) returns int language sql stable security definer set search_path = '' as $$
  select coalesce(sum(o.expected_empties), 0)::int from public.orders o
  where o.station_id = sid and o.service_date = d and o.status not in ('cancelled','on_hold') and o.id is distinct from skip
 $$;
 
+-- Feature [Batch capacity scheduling]: Friendly message when an order would pass the day's refill limit, or null when it fits.
 create or replace function private.capacity_error(sid uuid, d date, refills int, skip uuid) returns text language plpgsql stable security definer set search_path = '' as $$
 declare lim int := private.daily_refill_limit(sid, d); left_n int;
 begin
@@ -59,11 +64,13 @@ begin
   else format('The station can take only %s more refill%s on %s. Lower the quantity or choose another date.', left_n, case when left_n = 1 then '' else 's' end, to_char(d, 'Mon DD')) end;
 end $$;
 
+-- Feature [Cancel window]: True while the customer may still cancel: before preparing and before customer_cancel_until.
 -- Cancellation: an unconfirmed repeat can always be withdrawn; otherwise until preparation starts and within the window.
 create or replace function private.customer_can_cancel(o public.orders) returns boolean language sql stable set search_path = '' as $$
  select o.status = 'on_hold' or (o.status in ('pending','scheduled','confirmed') and (o.customer_cancel_until is null or now() < o.customer_cancel_until))
 $$;
 
+-- Feature [Batch capacity scheduling]: Trigger backstop for races: locks the station-day, rechecks the refill limit and the slot, and stamps the cancel deadline.
 -- Backstop for races between the quote check and the insert: serializes one station-day and rechecks both rules.
 create or replace function private.orders_capacity_guard() returns trigger language plpgsql security definer set search_path = '' as $$
 declare minutes int; msg text;
@@ -89,6 +96,7 @@ drop trigger if exists orders_capacity_guard on public.orders;
 create trigger orders_capacity_guard before insert or update of requested_at, service_date, schedule_mode, status on public.orders
  for each row execute function private.orders_capacity_guard();
 
+-- Feature [Wait for your turn]: Checks the requested time; the no-time option is worded as waiting for your turn in line.
 -- Replaces 20261120000100: friendlier wording for the queue option (shown as "Wait for your turn").
 create or replace function private.schedule_check(sid uuid, ful text, mode text, requested text, t timestamptz) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare av jsonb; days int; at_time timestamptz; today date := (t at time zone 'Asia/Manila')::date; d date;
@@ -120,6 +128,7 @@ begin
  return jsonb_build_object('ok', true, 'requested_at', at_time, 'service_date', d, 'status', case when d = today then 'confirmed' else 'scheduled' end);
 end $$;
 
+-- Feature [Batch capacity scheduling]: Quote and order check: refuses over_batch (more than one trip holds), slot_taken and daily_limit.
 -- Replaces 20261120000100: adds the per-trip batch ceiling, the 5-minute slot rule and the daily refill limit.
 create or replace function private.price_order(sid uuid, cid uuid, p jsonb, t timestamptz) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare st public.stations; cfg public.station_settings; ful text; mode text; lines jsonb; n_in int; n_ok int; units int; subtotal bigint;
@@ -187,6 +196,7 @@ exception when invalid_text_representation or numeric_value_out_of_range then
  return private.envelope('{}', 'validation', jsonb_build_object('order', 'Check the order form.'));
 end $$;
 
+-- Feature [Change the time]: Moves a scheduled order to a new time only if the slot is free and the new date has refills left.
 -- Replaces 20261120000100: a new time must be a free slot and fit the new date's refill limit.
 create or replace function public.reschedule_order(p_order_id uuid, p_requested_at timestamptz, p_expected_version int, p_request_key uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare r jsonb; payload jsonb := jsonb_build_object('order_id', p_order_id, 'requested_at', p_requested_at, 'expected_version', p_expected_version); o public.orders; sch jsonb; v int; cap_msg text;
@@ -218,6 +228,7 @@ begin
  return private.remember(o.station_id::text, 'reschedule_order', p_request_key, payload, private.envelope(jsonb_build_object('order_id', p_order_id, 'status', sch->>'status', 'version', v)));
 end $$;
 
+-- Feature [Cancel window]: Customer cancel is refused with cancel_window_closed once the window ends; owner cancels keep their old rules.
 -- Replaces 20261120000200: customers cancel only within their order's window (owner rules unchanged).
 create or replace function public.cancel_order(p_order_id uuid, p_expected_version int, p_reason text, p_request_key uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare r jsonb; payload jsonb := jsonb_build_object('order_id', p_order_id, 'expected_version', p_expected_version, 'reason', p_reason);
@@ -251,6 +262,7 @@ begin
  return private.remember(o.station_id::text, 'cancel_order', p_request_key, payload, private.envelope(jsonb_build_object('order_id', p_order_id, 'status', 'cancelled', 'version', v)));
 end $$;
 
+-- Feature [Cancel window]: Order page data now carries can_cancel and cancel_until, so the page can show the exact deadline.
 -- Replaces 20261120000100: can_cancel follows the same window as cancel_order.
 create or replace function public.get_customer_order(p_order_id uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare o public.orders;
@@ -272,6 +284,7 @@ begin
   'can_confirm_duplicate', o.status = 'on_hold', 'can_reschedule', o.status in ('scheduled','confirmed')));
 end $$;
 
+-- Feature [Batch delivery]: Lists riders free for a trip; each rider can carry the smaller of their vehicle capacity and the station batch size (15 by default).
 -- Replaces 20261120000200: a rider's usable capacity is the smaller of the vehicle and the station batch.
 create or replace function private.free_riders(sid uuid) returns table(rider_id uuid, user_id uuid, capacity int, trips_today bigint, name text) language sql stable security definer set search_path = '' as $$
  select r.id, r.user_id, least(r.capacity, coalesce(cfg.batch_capacity_load_units, r.capacity)),
@@ -288,6 +301,7 @@ create or replace function private.free_riders(sid uuid) returns table(rider_id 
  order by 4, r.id
 $$;
 
+-- Feature [Batch delivery]: Sends one trip: refuses more containers than min(vehicle, batch), keeps one barangay per trip and saves the ceiling on the trip.
 -- Replaces 20261120000200: the trip ceiling is min(vehicle, station batch), snapshotted on the trip.
 create or replace function public.dispatch_trip(p_station_id uuid, p_rider_id uuid, p_order_ids uuid[], p_request_key uuid, p_proposal jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare ids uuid[]; payload jsonb; r jsonb; rd public.riders; t timestamptz := now(); total int; cap int; front uuid; front_reason text; n bigint; trip uuid; s record; tno text; v int;
@@ -340,6 +354,7 @@ begin
  return private.remember(p_station_id::text, 'dispatch_trip', p_request_key, payload, private.envelope(jsonb_build_object('trip_id', trip, 'trip_no', n, 'stops', array_length(ids, 1))));
 end $$;
 
+-- Feature [Batch capacity scheduling]: Order rules save: batch size, daily refill limit and cancel minutes; omitted keys keep stored values.
 -- Replaces 20261114155714: accepts the batch size, daily refill limit (null = no limit) and cancellation window.
 -- Older clients that omit the new keys keep the stored values.
 create or replace function public.save_station_settings(p_station_id uuid, p_payload jsonb, p_expected_version int,
@@ -394,6 +409,7 @@ begin
  then return private.envelope('{}', 'invalid_input', jsonb_build_object('settings', 'Check the order rules.'));
 end $$;
 
+-- Feature [Time slots]: Checkout data: other customers' taken slots (times only) and refills left per date.
 -- Customer checkout: other customers' booked slots (times only) and refills left per date in the booking horizon.
 create or replace function public.get_booked_slots(p_station_id uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare today date := (now() at time zone 'Asia/Manila')::date; days int;
@@ -410,6 +426,7 @@ begin
    where x.lim is not null), '{}'::jsonb)));
 end $$;
 
+-- Feature [Daily refill limit]: Schedules page data: next 14 days with the limit in force, override flag and refills booked.
 -- Owner schedules page: the next 14 days with the limit in force, whether it is an override, and refills booked.
 create or replace function public.get_capacity_days(p_station_id uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare today date := (now() at time zone 'Asia/Manila')::date;
@@ -423,6 +440,7 @@ begin
    from generate_series(today::timestamp, (today + 13)::timestamp, interval '1 day') g)));
 end $$;
 
+-- Feature [Daily refill limit]: Sets or clears one date's refill limit for the station owner.
 -- Set (or with a null limit, clear) one date's refill limit. Lowering it never cancels orders already booked.
 create or replace function public.save_capacity_day(p_station_id uuid, p_service_date date, p_gallon_limit int, p_request_key uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare r jsonb; payload jsonb := jsonb_build_object('service_date', p_service_date, 'gallon_limit', p_gallon_limit); today date := (now() at time zone 'Asia/Manila')::date;

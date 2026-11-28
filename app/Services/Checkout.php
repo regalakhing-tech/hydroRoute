@@ -32,6 +32,8 @@ final class Checkout
             'schedule' => ($text('schedule', 10) ?: $text('delivery', 10)) === 'scheduled' ? 'scheduled' : 'asap',
             'requested_at' => preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/D', $when) === 1 ? $when : '',
             'note' => $text('note', 200) ?: $text('notes', 200),
+            'payment' => $text('payment', 10) === 'gcash' ? 'gcash' : 'cash',
+            'gcash_reference' => strtoupper((string) preg_replace('/[\s-]+/', '', $text('gcash_reference', 40))),
         ];
     }
 
@@ -42,6 +44,16 @@ final class Checkout
         if ($form['fulfillment'] === 'delivery') $payload['address_id'] = $form['address_id'];
         if ($form['schedule'] === 'scheduled') $payload['requested_at'] = $form['requested_at'];
         return $payload;
+    }
+
+    // Feature [GCash payment]: An uploaded QR or payment screenshot as a data URL; '' when missing or not a JPG/PNG/WebP up to 2 MB (the database then says what is wrong).
+    public static function image(mixed $file): string
+    {
+        if (!is_array($file) || ($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)
+            || !is_int($file['size'] ?? null) || $file['size'] < 1 || $file['size'] > 2_000_000) return '';
+        $mime = (@getimagesize($file['tmp_name']) ?: [])['mime'] ?? '';
+        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) return '';
+        return 'data:' . $mime . ';base64,' . base64_encode((string) file_get_contents($file['tmp_name']));
     }
 
     /** Query string that reopens checkout with the same basket and choices. */

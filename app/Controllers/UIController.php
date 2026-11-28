@@ -76,6 +76,7 @@ final class UIController
         $needsStationSelection = false;
         if (!$this->preview) {
             $token = $role === 'customer' ? '' : $this->current?->token();
+            // Feature [Stay signed in]: Shows a "Reconnecting" page instead of a login redirect while the sign-in service is down.
             if ($token === null && $this->current?->unavailable) {
                 // Still logged in, the sign-in service is just unreachable: a login redirect would bounce straight back here.
                 return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="15"><title>Reconnecting | HydroRoute</title>'
@@ -188,6 +189,7 @@ final class UIController
             'account'=>['name'=>$me['display_name'] !== '' ? $me['display_name'] : $user['name'], 'email'=>$user['email'], 'phone'=>self::phone($me['phone']), 'version'=>(int) $me['version']],
         ];
     }
+    // Feature [Rider editing]: Builds Drivers page rows; falls back to the plain drivers table if get_station_riders fails.
     private function stationDrivers(string $token, string $stationId): array
     {
         try {

@@ -568,6 +568,7 @@ begin
  return private.envelope(jsonb_build_object('rows', rows, 'unique_driver_count',
  counts->'data'->'unique_driver_count'));
 end $$;
+-- Feature [Station name]: Saves the station profile, including its name, with validation, a version check and an audit entry.
 create function public.save_station_profile(p_station_id uuid, p_payload jsonb, p_expected_version int,
 p_request_key uuid) returns jsonb language plpgsql security definer set search_path='' as $$
 declare r jsonb;

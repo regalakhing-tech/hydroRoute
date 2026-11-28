@@ -71,6 +71,7 @@
         if (delivery) delivery.disabled = !valid;
     };
     updateChange();
+    // Feature [Cancelled filter]: Table filter; data-filter-only rows stay hidden under "All" and appear only for their own value.
     const filter = id => {
         const target = document.getElementById(id);
         if (!target) return;
@@ -91,6 +92,7 @@
         const empty = wrapper ? $('[data-empty]', wrapper) : null;
         if (empty) { empty.hidden = visible !== 0; empty.classList.toggle('hidden', visible !== 0); }
     };
+    // Feature [Background refresh]: Re-labels table cells and re-applies filters after each background refresh.
     // Label each cell with its column header so phones can show rows as stacked cards; apply the current filters.
     // Runs again after a background refresh swaps the page content (live.js fires 'hydro:refreshed').
     const enhance = () => {

@@ -72,6 +72,7 @@ try {
     }
 
     $response->send($method === 'HEAD');
+    // Feature [Order emails]: After the page is sent, flushes one queued email (never in preview).
     // Queued order-update emails go out after a successful form post, once the page is on its way (best effort;
     // failures stay queued and retry). A scheduler can also call POST /jobs/email or scripts/send-emails.php.
     // Only after a confirmed database write in a real (non-preview) app: rejected, CSRF-failed or preview posts send nothing.

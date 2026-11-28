@@ -114,6 +114,7 @@ if ($closure['cancelled_at'] === null || $cancelReplay):
 <?php endforeach ?>
 <?php if (!empty($day['notice'])): ?><p class="text-sm"><?= U::e((string) $day['notice']) ?></p><?php endif ?>
 </article><?php endforeach ?></div></section>
+<?php /* Feature [Daily refill limit]: Daily refill limits section on the Schedules page: station default plus per-date overrides. */ ?>
 <?php try {
     $capacity = App\Services\Workspace::get()->load(static fn (App\Services\Workspace $w): array => $w->call('get_capacity_days', ['p_station_id' => $w->stationId()]));
 } catch (RuntimeException) {

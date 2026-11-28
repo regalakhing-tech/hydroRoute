@@ -20,6 +20,7 @@ final class CurrentUser
         $this->clock = $clock ?? time(...);
     }
 
+    // Feature [Stay signed in]: Keeps the login during a sign-in service outage; only a real refusal (4xx except 429) logs out.
     /** Null when nobody is logged in or the session can no longer be refreshed (the user is logged out). */
     public function token(): ?string
     {

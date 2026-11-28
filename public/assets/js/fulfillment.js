@@ -1,5 +1,6 @@
 (() => {
     'use strict';
+    // Feature [Time slots]: Builds the 5-minute time list for the chosen date and mode; taken times stay visible but disabled.
     // 5-minute slots for the form's chosen date and mode; other customers' slots stay visible but disabled.
     const slots = (form, mode) => {
         const slotSelect = form.querySelector('[data-slot-select]');
@@ -34,6 +35,7 @@
         const refills = form.querySelector('[data-refills-left]');
         if (refills) refills.textContent = day in left ? ` ${left[day]} refill${left[day] === 1 ? '' : 's'} left on this date.` : '';
     };
+    // Feature [Change the time]: Fills the "Change the time" list on the tracking page and rebuilds it when the date changes.
     // Reschedule form on tracking: same slot list for the order's own mode, rebuilt when the date changes.
     const slotForms = () => document.querySelectorAll('form[data-slot-form]:not([data-slot-ready])').forEach(form => {
         const mode = form.dataset.slotForm === 'pickup' ? 'pickup' : 'delivery';
@@ -46,7 +48,7 @@
     document.querySelectorAll('[data-fulfillment-root]').forEach(form => {
         const base = form.dataset.persist.replace(/-pickup$/, '');
         let mode = form.dataset.initialMode === 'pickup' ? 'pickup' : 'delivery';
-        const controls = [...form.elements].filter(e => e.name && e.type !== 'hidden' && e.name !== 'fulfillment');
+        const controls = [...form.elements].filter(e => e.name && e.type !== 'hidden' && e.type !== 'file' && e.name !== 'fulfillment');
         const defaults = controls.map(e => ({value:e.tagName==='SELECT' ? ([...e.options].find(o=>o.defaultSelected)||e.options[0]).value : e.defaultValue,checked:e.defaultChecked}));
         const key = value => base + (value === 'pickup' ? '-pickup' : '');
         const restore = value => {
@@ -70,6 +72,7 @@
             form.querySelector('[data-pickup-location]').hidden=!pickup;
             copy('[data-option-title]',pickup?'2. Pickup option':'2. Delivery option');
             copy('[data-timing-question]',pickup?'When would you like to collect your order?':'When do you want your order delivered?');
+            // Feature [Wait for your turn]: Replaces "ASAP" with "Wait for your turn" and plain words for delivery or pickup.
             copy('[data-asap-title]','Wait for your turn');
             copy('[data-schedule-title]',pickup?'Schedule pickup for later':'Schedule delivery for later');
             copy('[data-asap-copy]',pickup?'No need to pick a time. Collect when the station says your order is ready.':'No need to pick a time. The station delivers when your turn in line comes.');
@@ -98,6 +101,33 @@
             if(event.target.name==='date')buildSlots();
         });
     });
+    // Feature [GCash payment]: The QR and proof fields show (and are required) only when GCash is chosen.
+    document.querySelectorAll('[data-gcash-panel]').forEach(panel => {
+        const form = panel.closest('form');
+        const sync = () => {
+            const on = form.querySelector('[name="payment"]:checked')?.value === 'gcash';
+            panel.hidden = !on;
+            panel.querySelectorAll('[data-gcash-input]').forEach(e => { e.required = on; e.disabled = !on; });
+        };
+        form.addEventListener('change', event => { if (event.target.name === 'payment') sync(); });
+        sync();
+    });
+    // Phone screenshots are often 1-3 MB: send a JPEG of at most 1600 px instead (the server caps uploads at 2 MB).
+    document.querySelectorAll('input[type="file"][data-shrink-image]').forEach(input => input.addEventListener('change', async () => {
+        const file = input.files[0];
+        if (!file || !file.type.startsWith('image/') || file.size < 400000 || !window.DataTransfer || !window.createImageBitmap) return;
+        try {
+            const bitmap = await createImageBitmap(file), scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+            canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            const blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.8));
+            if (!blob || blob.size >= file.size) return;
+            const list = new DataTransfer();
+            list.items.add(new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', {type: 'image/jpeg'}));
+            input.files = list.files;
+        } catch { /* keep the original; the server still checks its size */ }
+    }));
     document.querySelectorAll('#pickup-orders [data-search-row]').forEach(row => {
         const status=row.querySelector('[id^="pickup-status-"]');
         const update=()=>{

@@ -48,6 +48,7 @@ begin
  return jsonb_build_object('station_id', p_station_id, 'released', n_released, 'expired', n_expired);
 end $$;
 
+-- Feature [Daily station jobs]: Releases scheduled orders, flags late orders and expires reservation requests for every station.
 create or replace function public.run_all_station_jobs() returns jsonb language plpgsql security definer set search_path = '' as $$
 declare s record; n int := 0;
 begin

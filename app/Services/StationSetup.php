@@ -114,6 +114,7 @@ final class StationSetup
             $version = $creating ? null : self::integer($input['expected_version'] ?? null, 'expected_version', 1, 2147483647);
             $parameters = ['p_station_id' => $stationId];
             switch ($operation) {
+                // Feature [Station name]: Profile form fields (name, contact, phone, email, address, barangay, description) sent to save_station_profile.
                 case 'profile':
                     $payload = [];
                     foreach (self::FIELDS['profile'] as $field) {
@@ -138,6 +139,7 @@ final class StationSetup
                     }
                     $parameters['p_barangay_ids'] = array_values(array_unique($parameters['p_barangay_ids']));
                     break;
+                // Feature [Batch capacity scheduling]: Validates the Order rules fields, including batch size (1-500), daily limit (blank = none) and cancel minutes.
                 case 'settings':
                     $payload = [];
                     foreach (self::FIELDS['settings'] as $field) {

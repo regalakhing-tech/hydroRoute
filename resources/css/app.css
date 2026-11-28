@@ -14,6 +14,7 @@
     --font-heading: "Inter", "Segoe UI", sans-serif;
     /* Inter at 800 reads heavy in dense dashboards; cap the old extrabold classes at bold. */
     --font-weight-extrabold: 700;
+    /* Feature [Wide screens]: Extra breakpoint for wide monitors. */
     /* Wide desktop monitors (1920px screens report ~1905px with the scrollbar gutter). */
     --breakpoint-3xl: 112rem;
 }
@@ -22,6 +23,7 @@
     /* Admin workspaces are data-dense: a smaller root size scales every rem-based size down together. */
     html.admin-compact { font-size: 15px; }
     @media (width >= 64rem) { html.admin-compact { font-size: 14px; } }
+    /* Feature [Wide screens]: Larger base text on very wide screens. */
     /* 1440p and larger: there is room again, so restore the normal size. */
     @media (width >= 150rem) { html.admin-compact { font-size: 16px; } }
     body { @apply m-0 bg-mist font-sans text-[0.9375rem] leading-relaxed text-ink antialiased; }
@@ -79,6 +81,7 @@
     .hero-enter { animation: hero-enter .7s ease-out both; }
     .rider-action { @apply min-h-12 text-base; }
 }
+/* Feature [Phone menu]: Opens the phone sidebar (Tailwind 4 uses the translate property), so users can reach Log out. */
 /* Tailwind 4's -translate-x-full sets the `translate` property, so opening the phone sidebar must reset `translate` (not `transform`). */
 [data-sidebar][data-open="true"] { --tw-translate-x: 0px; translate: none; transform: none; }
 /* Compact admin pages keep the sidebar at its normal size; px values ignore the smaller root size. */

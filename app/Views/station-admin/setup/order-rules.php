@@ -30,6 +30,7 @@ $rules = [
 <?= $field($label, $key, $value('settings', $key, $settings[$key]), 'number', ['required' => true, 'min' => $minimum, 'max' => $maximum, 'step' => $key === 'max_distance_km' ? 'any' : '1']) ?>
 <?php endforeach ?></div>
 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+<?php /* Feature [Batch capacity scheduling]: Order rules inputs: containers per trip, refills per day, customer cancel window. */ ?>
 <?= $field('Containers per delivery trip', 'batch_capacity_load_units', $value('settings', 'batch_capacity_load_units', $settings['batch_capacity_load_units'] ?? 15), 'number', ['required' => true, 'min' => 1, 'max' => 500, 'step' => '1']) ?>
 <?= $field('Refills per day (blank = no limit)', 'daily_gallon_limit', $value('settings', 'daily_gallon_limit', $settings['daily_gallon_limit'] ?? ''), 'number', ['min' => 0, 'max' => 100000, 'step' => '1']) ?>
 <?= $field('Customer cancel window (minutes)', 'customer_cancel_minutes', $value('settings', 'customer_cancel_minutes', $settings['customer_cancel_minutes'] ?? 15), 'number', ['required' => true, 'min' => 1, 'max' => 1440, 'step' => '1']) ?>

@@ -32,6 +32,7 @@ final class Session
         self::renewRemember();
     }
 
+    // Feature [Stay signed in]: Session lifetime: 30 days on a remembered station device, otherwise 8 hours.
     /** Seconds the shared store keeps this session: 30 days on a remembered station device, otherwise 8 hours. */
     public static function ttl(): int
     {
@@ -39,6 +40,7 @@ final class Session
         return $until > time() ? $until - time() : self::TTL;
     }
 
+    // Feature [Stay signed in]: Turns on the 30-day sign-in after a station admin ticks "Keep me signed in".
     /** After a station admin logs in with "keep me signed in": a persistent cookie and a 30-day store lifetime. */
     public static function remember(): void
     {
@@ -46,6 +48,7 @@ final class Session
         self::sendCookie($_SESSION['remember_until']);
     }
 
+    // Feature [Stay signed in]: Slides the 30-day sign-in forward once a day; ends it for non-station accounts.
     /** Slides a remembered session at most once a day; drops the flag once it lapses or the account is not a station admin. */
     private static function renewRemember(): void
     {
@@ -58,6 +61,7 @@ final class Session
         if ($until - time() < self::REMEMBER_TTL - 86400) self::remember();
     }
 
+    // Feature [Stay signed in]: Re-sends the session cookie with a fixed expiry (secure, HttpOnly, SameSite=Lax).
     private static function sendCookie(int $expires): void
     {
         if (PHP_SAPI === 'cli' || headers_sent() || session_status() !== PHP_SESSION_ACTIVE) return;

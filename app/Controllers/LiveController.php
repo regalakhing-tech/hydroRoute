@@ -49,6 +49,7 @@ abstract class LiveController extends Controller
             return $this->back($back, 'error', self::message($result));
         }
         unset($_SESSION['form_errors']);
+        // Feature [Order emails]: Marks that a confirmed write happened, so one queued email is sent after the response.
         \App\Services\EmailOutbox::$due = true; // a confirmed write may have queued a customer email
         $data = is_array($result['data'] ?? null) ? $result['data'] : [];
         [$type, $message, $path] = $done($data);

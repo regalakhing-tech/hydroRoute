@@ -4,6 +4,7 @@
 begin;
 
 -- M13 ---------------------------------------------------------------------------------------------------
+-- Feature [Rider editing]: Drivers page rows: driver details, the rider record to edit and any active trip.
 -- Drivers page: one row per registered driver with the rider record to edit and any active trip.
 create or replace function public.get_station_riders(p_station_id uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin
@@ -18,6 +19,7 @@ begin
   where d.station_id = p_station_id), '[]'::jsonb)));
 end $$;
 
+-- Feature [Rider editing]: Saves a rider's name, phone, vehicle, plate, capacity and on/off status with a version check.
 -- Replaces 20261120000200: also edits the station-local name and phone. Omitted keys keep their values. Disabling a
 -- rider stops future dispatch; a trip already under way finishes normally. Trip capacity snapshots never change.
 create or replace function public.save_rider(p_rider_id uuid, p_payload jsonb, p_expected_version int, p_request_key uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -62,6 +64,7 @@ end $$;
 alter table public.stations add column if not exists status_reason text check (length(status_reason) <= 500),
  add column if not exists status_changed_at timestamptz, add column if not exists status_changed_by uuid references auth.users(id);
 
+-- Feature [Station suspend and remove]: Super Admin suspend, reactivate or remove (archive) a station; removal only when nothing is open, and it is final.
 -- Suspended: hidden from customers and closed to new orders (price_order and public reads require 'approved'), while
 -- the owner and riders keep their workspace to finish open orders. Archived ("removed"): only once nothing is open;
 -- staff memberships for the station end at once and its riders are disabled. Orders, payments, accounts and history
@@ -108,6 +111,7 @@ begin
  return private.remember('registry', 'set_station_status', p_request_key, payload, private.envelope(jsonb_build_object('station_id', p_station_id, 'status', p_status)));
 end $$;
 
+-- Feature [Station suspend and remove]: Sign-in access list now keeps suspended stations (with status) so owners can finish open orders.
 -- Replaces 20261114120000: a suspended station stays in its owner's and riders' workspace (to finish open work);
 -- archived, rejected and pending stations do not. 'status' lets the workspace show a notice.
 create or replace function public.my_access() returns jsonb language sql stable security definer set search_path = '' as $$

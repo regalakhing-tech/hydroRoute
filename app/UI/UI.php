@@ -58,6 +58,8 @@ final class UI
             'activity'=>'<path d="M3 6h1M8 6h13M3 12h1M8 12h13M3 18h1M8 18h13"/>',
             'filter'=>'<path d="M3 4h18l-7 8v8l-4-2v-6z"/>',
             'download'=>'<path d="M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5"/>',
+            'upload'=>'<path d="M12 15V3m-5 5 5-5 5 5M3 16v5h18v-5"/>',
+            'qr'=>'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>',
             'alert'=>'<path d="m12 3 10 18H2Z"/><path d="M12 9v5M12 17v1"/>',
             'edit'=>'<path d="m16 3 5 5-12 12-6 1 1-6zM13 6l5 5"/>',
             'store'=>'<path d="M3 10v12h18V10M2 10l3-7h14l3 7a3 3 0 0 1-5 2 3 3 0 0 1-5 0 3 3 0 0 1-5 0 3 3 0 0 1-5-2ZM9 22v-7h6v7"/>',

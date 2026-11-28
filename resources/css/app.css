@@ -172,6 +172,29 @@ html.admin-compact [data-sidebar] { width: 256px; }
 .anim-float { animation: float 5s ease-in-out infinite; }
 .lift:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgb(8 60 83 / .1); }
 
+/* GCash QR: upload steps, crop box (dims everything outside it), pop-in preview, scan line and sliding bar while uploading. */
+.qr-step { display: flex; align-items: center; justify-content: center; gap: .375rem; border: 1px solid var(--color-line); border-radius: .5rem; background: white; padding: .5rem; color: var(--color-muted); }
+.qr-step-no { display: inline-flex; width: 1.25rem; height: 1.25rem; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 9999px; background: var(--color-foam); color: var(--color-water); font-size: .75rem; font-weight: 700; }
+.qr-step[aria-current="step"] { border-color: var(--color-water); background: var(--color-foam); color: var(--color-ink); }
+.qr-step[aria-current="step"] .qr-step-no { background: var(--color-water); color: white; }
+.qr-step[data-done] { color: #047857; }
+.qr-step[data-done] .qr-step-no { background: #d1fae5; color: #047857; }
+.qr-crop-box { outline: 2px solid white; box-shadow: 0 0 0 9999px rgb(8 60 83 / .62); }
+.qr-corner { position: absolute; width: 1.25rem; height: 1.25rem; border-color: var(--color-water); }
+@keyframes qr-pop { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
+.qr-pop { animation: qr-pop .35s ease-out both; }
+.qr-done { animation: qr-pop .45s cubic-bezier(.2, 1.5, .4, 1) both; }
+#qr-crop-dialog[open] { animation: qr-pop .2s ease-out; }
+@keyframes qr-scan { from { top: 0; } to { top: calc(100% - 3px); } }
+.qr-scan-line { position: absolute; inset-inline: 0; top: 0; height: 3px; background: var(--color-water); box-shadow: 0 0 12px 3px rgb(0 119 154 / .45); animation: qr-scan 1s ease-in-out infinite alternate; }
+@keyframes upload-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.upload-bar > span { animation: upload-slide 1.1s ease-in-out infinite; }
+/* Report charts grow in once when the page loads. */
+@keyframes bar-grow { from { transform: scaleX(0); } to { transform: none; } }
+.bar-grow { transform-origin: left; animation: bar-grow .7s ease-out both; }
+@keyframes col-grow { from { transform: scaleY(0); } to { transform: none; } }
+.col-grow { transform-origin: bottom; animation: col-grow .6s ease-out both; }
+
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
     .bubbles { display: none; }

@@ -71,17 +71,19 @@ final class StationOpsController extends LiveController
             static fn (): array => ['success', 'Cash verified.', null]);
     }
 
-    // Feature [GCash payment]: POST /station-admin/payments/verify-gcash: the owner found the payment in the station's GCash app.
-    public function verifyGcash(): Response { return $this->step('verify_gcash_payment', 'GCash payment verified. You can start preparing the order.'); }
+    // Feature [E-wallet payment]: POST /station-admin/payments/verify-wallet: the owner found the payment in the station's wallet app.
+    public function verifyWallet(): Response { return $this->step('verify_wallet_payment', 'Payment verified. You can start preparing the order.'); }
 
-    // Feature [GCash payment]: POST /station-admin/settings/gcash: saves the GCash QR customers pay at checkout, or removes it (cash only).
-    public function saveGcash(): Response
+    // Feature [E-wallet payment]: POST /station-admin/settings/wallet: saves one wallet's QR (GCash, Maya or GoTyme), or removes it.
+    public function saveWallet(): Response
     {
         $remove = ($_POST['remove'] ?? '') === '1';
-        return $this->mutate(self::ROLE, '/station-admin/settings', 'save_station_gcash',
-            static fn (array $user): array => ['p_station_id' => self::station($user), 'p_qr_image' => $remove ? null : Checkout::image($_FILES['qr_image'] ?? null),
-                'p_request_key' => self::uuid($_POST['request_key'] ?? null)],
-            static fn (): array => ['success', $remove ? 'GCash removed. Customers pay cash only.' : 'GCash QR saved. Customers can now pay with GCash.', null]);
+        $wallet = is_string($_POST['wallet'] ?? null) ? $_POST['wallet'] : '';
+        $name = Checkout::WALLETS[$wallet] ?? 'E-wallet';
+        return $this->mutate(self::ROLE, '/station-admin/settings', 'save_station_wallet',
+            static fn (array $user): array => isset(Checkout::WALLETS[$wallet]) ? ['p_station_id' => self::station($user), 'p_wallet' => $wallet,
+                'p_qr_image' => $remove ? null : Checkout::image($_FILES['qr_image'] ?? null), 'p_request_key' => self::uuid($_POST['request_key'] ?? null)] : throw new InvalidArgumentException('wallet'),
+            static fn (): array => ['success', $remove ? $name . ' removed from checkout.' : $name . ' QR saved. Customers can now pay with ' . $name . '.', null]);
     }
 
     public function resolveReview(): Response

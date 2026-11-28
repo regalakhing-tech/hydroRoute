@@ -5,6 +5,8 @@ namespace App\Services;
 /** Turns checkout form or query input into the quote/submit payload. Prices, fees and totals are never sent. */
 final class Checkout
 {
+    /** E-wallets a station can take by QR, in display order. */
+    public const WALLETS = ['gcash' => 'GCash', 'maya' => 'Maya', 'gotyme' => 'GoTyme'];
     private const UUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/Di';
 
     /** Basket from qty[<product id>]=n, or bare <product id>=n keys from the station page. */
@@ -32,8 +34,8 @@ final class Checkout
             'schedule' => ($text('schedule', 10) ?: $text('delivery', 10)) === 'scheduled' ? 'scheduled' : 'asap',
             'requested_at' => preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/D', $when) === 1 ? $when : '',
             'note' => $text('note', 200) ?: $text('notes', 200),
-            'payment' => $text('payment', 10) === 'gcash' ? 'gcash' : 'cash',
-            'gcash_reference' => strtoupper((string) preg_replace('/[\s-]+/', '', $text('gcash_reference', 40))),
+            'payment' => isset(self::WALLETS[$text('payment', 10)]) ? $text('payment', 10) : 'cash',
+            'payment_reference' => strtoupper((string) preg_replace('/[\s-]+/', '', $text('payment_reference', 40))),
         ];
     }
 
@@ -46,7 +48,7 @@ final class Checkout
         return $payload;
     }
 
-    // Feature [GCash payment]: An uploaded QR or payment screenshot as a data URL; '' when missing or not a JPG/PNG/WebP up to 2 MB (the database then says what is wrong).
+    // Feature [E-wallet payment]: An uploaded QR or payment screenshot as a data URL; '' when missing or not a JPG/PNG/WebP up to 2 MB (the database then says what is wrong).
     public static function image(mixed $file): string
     {
         if (!is_array($file) || ($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)

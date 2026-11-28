@@ -239,53 +239,140 @@
     update();
   });
 
-  // Feature [GCash payment]: Crop the uploaded GCash QR to a square before it is sent. Browsers that read QR codes
-  // (BarcodeDetector, for example Chrome on Android) place the box on the code; anyone can drag or resize it.
-  document.querySelectorAll('input[type="file"][data-crop-qr]').forEach(input => {
-    const editor = document.querySelector(input.dataset.cropQr);
-    const stage = editor?.querySelector('[data-qr-stage]'), img = editor?.querySelector('[data-qr-source]');
-    const frame = editor?.querySelector('[data-qr-box]'), status = editor?.querySelector('[data-qr-status]');
-    if (!editor || !stage || !img || !frame || !window.DataTransfer || !window.URL?.createObjectURL) return;
-    let box = null, drag = null, url = '';
-    const W = () => img.naturalWidth, H = () => img.naturalHeight;
+  // Feature [E-wallet payment]: Choose an image, then one pop-up does the rest: crop -> upload (with progress) -> done.
+  // Each wallet card (GCash, Maya, GoTyme) has its own file input and form; they share one crop pop-up.
+  // Browsers that read QR codes (BarcodeDetector, for example Chrome on Android) put the crop box on the code.
+  const qrInputs = [...document.querySelectorAll('input[type="file"][data-crop-qr]')];
+  [...new Set(qrInputs.map(each => each.dataset.cropQr))].forEach(selector => {
+    const inputs = qrInputs.filter(each => each.dataset.cropQr === selector);
+    const dialog = document.querySelector(selector), q = selector => dialog?.querySelector(selector);
+    let input = inputs[0]; // the card being cropped
+    const stage = q('[data-qr-stage]'), img = q('[data-qr-source]'), frame = q('[data-qr-box]'), status = q('[data-qr-status]'), size = q('[data-qr-size]');
+    const result = q('[data-qr-result]'), bar = q('[data-qr-progress]'), percent = q('[data-qr-percent]'), errorText = q('[data-qr-error]'), title = q('[data-qr-title]');
+    if (!dialog?.showModal || !stage || !img || !frame || !status || !result || !window.FormData || !window.URL?.createObjectURL) return;
+    const wallet = () => input.dataset.walletName || 'QR';
+    let box = null, drag = null, url = '', shown = '', busy = false, saved = false;
+    const W = () => img.naturalWidth, H = () => img.naturalHeight, max = () => Math.min(W(), H());
     const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
-    const fit = b => { const s = clamp(b.s, Math.min(40, W(), H()), Math.min(W(), H())); return { s, x: clamp(b.x, 0, W() - s), y: clamp(b.y, 0, H() - s) }; };
-    const centred = s => fit({ s, x: (W() - s) / 2, y: (H() - s) / 2 });
-    const draw = () => Object.assign(frame.style, { left: box.x / W() * 100 + '%', top: box.y / H() * 100 + '%', width: box.s / W() * 100 + '%', height: box.s / H() * 100 + '%' });
-    const crop = () => {
+    const fit = b => { const s = clamp(b.s, Math.min(40, max()), max()); return { s, x: clamp(b.x, 0, W() - s), y: clamp(b.y, 0, H() - s) }; };
+    const around = (s, cx, cy) => fit({ s, x: cx - s / 2, y: cy - s / 2 });
+    const draw = () => {
+      Object.assign(frame.style, { left: box.x / W() * 100 + '%', top: box.y / H() * 100 + '%', width: box.s / W() * 100 + '%', height: box.s / H() * 100 + '%' });
+      if (size) size.value = String(Math.round(box.s / max() * 100));
+    };
+    const order = ['crop', 'upload', 'done'];
+    const view = (name, heading, current = name === 'error' ? 'upload' : name) => {
+      dialog.querySelectorAll('[data-qr-view]').forEach(part => { part.hidden = part.dataset.qrView !== name; });
+      dialog.querySelectorAll('[data-qr-step]').forEach(item => {
+        item.toggleAttribute('data-done', order.indexOf(item.dataset.qrStep) < order.indexOf(current) || name === 'done');
+        if (item.dataset.qrStep === current && name !== 'done') item.setAttribute('aria-current', 'step'); else item.removeAttribute('aria-current');
+      });
+      if (title) title.textContent = heading;
+    };
+    const progress = value => {
+      const v = Math.round(clamp(value, 0, 100));
+      if (bar) { bar.style.width = Math.max(4, v) + '%'; bar.parentElement.setAttribute('aria-valuenow', String(v)); }
+      if (percent) percent.textContent = v + '%';
+    };
+    const close = () => {
+      if (busy) return;
+      if (saved) { location.reload(); return; } // show the saved QR on the page
+      dialog.close();
+      input.value = ''; // choosing the same file again opens the pop-up again
+    };
+    const errorTitle = q('[data-qr-error-title]'), retryLabel = q('[data-qr-retry] span');
+    const fail = (message, heading = 'Not saved', retry = 'Try again', step = 'upload') => {
+      busy = false;
+      if (errorText) errorText.textContent = message;
+      if (errorTitle) errorTitle.textContent = heading;
+      if (retryLabel) retryLabel.textContent = retry;
+      view('error', heading === 'Not saved' ? 'Upload failed' : heading, step);
+    };
+    // Any image the browser can open is accepted: the crop is always sent as a PNG, so the original format and size do not matter.
+    const show = src => new Promise((resolve, reject) => {
+      img.onload = () => resolve(src);
+      img.onerror = () => { URL.revokeObjectURL(src); reject(new Error('unreadable')); };
+      img.src = src;
+    });
+    const open = async file => {
+      try { return await show(URL.createObjectURL(file)); } catch { /* try the second decoder below */ }
+      const bitmap = await createImageBitmap(file); // some files only this path reads
+      const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+      canvas.getContext('2d').drawImage(bitmap, 0, 0);
+      const blob = await new Promise(done => canvas.toBlob(done, 'image/png'));
+      if (!blob) throw new Error('unreadable');
+      return show(URL.createObjectURL(blob));
+    };
+    inputs.forEach(each => each.addEventListener('change', async () => {
+      input = each;
+      dialog.querySelectorAll('[data-qr-wallet]').forEach(e => { e.textContent = wallet(); });
+      const file = input.files[0];
+      if (!file) return;
+      const old = url;
+      try {
+        url = await open(file);
+        if (old) URL.revokeObjectURL(old);
+      } catch {
+        box = null;
+        input.value = '';
+        fail('This file could not be opened as a picture. Take a screenshot of your ' + wallet() + ' QR and choose that screenshot.', "Can't open this file", 'Choose another', 'crop');
+        if (!dialog.open) dialog.showModal();
+        return;
+      }
+      saved = false;
+      box = around(max() * 0.8, W() / 2, H() / 2);
+      const canDetect = 'BarcodeDetector' in window, manual = 'Drag the box over the QR code. Use the corner dot or the slider to resize.';
+      status.textContent = canDetect ? 'Looking for the QR code…' : manual;
+      view('crop', 'Crop your ' + wallet() + ' QR');
+      draw();
+      if (!dialog.open) dialog.showModal();
+      if (!canDetect) return;
+      try {
+        const [code] = await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(img);
+        if (code) { const r = code.boundingBox; box = around(Math.max(r.width, r.height) * 1.12, r.x + r.width / 2, r.y + r.height / 2); draw(); } // a little white margin helps phones scan it
+        status.textContent = code ? 'QR code found. Adjust if needed, then tap "Save QR".' : manual;
+      } catch { status.textContent = manual; }
+    }));
+    q('[data-qr-apply]')?.addEventListener('click', () => {
+      if (!box || busy) return;
       const out = Math.min(Math.round(box.s), 1024), canvas = document.createElement('canvas');
       canvas.width = canvas.height = out;
       const context = canvas.getContext('2d');
-      if (!context) return; // keep the original file
+      if (!context) { fail('This browser cannot crop images. Try Chrome.'); return; }
+      context.fillStyle = '#fff'; // transparent PNGs become white, which every scanner reads
+      context.fillRect(0, 0, out, out);
       context.drawImage(img, box.x, box.y, box.s, box.s, 0, 0, out, out);
       canvas.toBlob(blob => {
-        if (!blob) return;
-        const list = new DataTransfer();
-        list.items.add(new File([blob], 'gcash-qr.png', { type: 'image/png' }));
-        input.files = list.files; // no change event, so the editor keeps the original image for re-cropping
+        if (!blob) { fail('The crop could not be made. Try another image.'); return; }
+        if (shown) URL.revokeObjectURL(shown);
+        result.src = shown = URL.createObjectURL(blob);
+        busy = true;
+        progress(0);
+        view('upload', 'Uploading');
+        const data = new FormData(input.form), started = Date.now();
+        data.set('qr_image', new File([blob], 'wallet-qr.png', { type: 'image/png' }));
+        if (window.crypto?.randomUUID) data.set('request_key', crypto.randomUUID()); // a retry with a new crop is a new request
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', input.form.action);
+        xhr.setRequestHeader('Accept', 'application/json');
+        xhr.upload.addEventListener('progress', event => { if (event.lengthComputable) progress(event.loaded / event.total * 90); });
+        xhr.addEventListener('load', () => {
+          let body = {};
+          try { body = JSON.parse(xhr.responseText); } catch { /* not JSON: treated as a failure below */ }
+          setTimeout(() => { // keep the upload view long enough to read
+            if (xhr.status >= 200 && xhr.status < 300 && body.ok) { busy = false; saved = true; progress(100); setTimeout(() => view('done', wallet() + ' QR saved'), 250); }
+            else fail(body.message || (xhr.status === 401 ? 'Your session ended. Log in again.' : 'The QR could not be saved. Please try again.'));
+          }, Math.max(0, 900 - (Date.now() - started)));
+        });
+        xhr.addEventListener('error', () => fail('No connection. Check your internet and try again.'));
+        xhr.send(data);
       }, 'image/png');
-    };
-    input.addEventListener('change', async () => {
-      const file = input.files[0];
-      editor.hidden = true;
-      if (!file || !file.type.startsWith('image/')) return;
-      if (url) URL.revokeObjectURL(url);
-      img.src = url = URL.createObjectURL(file);
-      try { await img.decode(); } catch { return; }
-      box = centred(Math.min(W(), H()) * 0.8);
-      status.textContent = 'Drag the box over the QR code. Drag the corner dot to resize.';
-      try {
-        const [code] = 'BarcodeDetector' in window ? await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(img) : [];
-        if (code) {
-          const r = code.boundingBox, s = Math.max(r.width, r.height) * 1.12; // a little white margin helps scanners
-          box = fit({ s, x: r.x + r.width / 2 - s / 2, y: r.y + r.height / 2 - s / 2 });
-          status.textContent = 'QR code found and cropped. Drag the box or its corner dot to adjust.';
-        }
-      } catch { /* this browser cannot read QR codes: crop by hand */ }
-      editor.hidden = false;
-      draw();
-      crop();
     });
+    dialog.querySelectorAll('[data-qr-close]').forEach(button => button.addEventListener('click', close));
+    q('[data-qr-done]')?.addEventListener('click', () => location.reload());
+    q('[data-qr-retry]')?.addEventListener('click', () => { if (box) view('crop', 'Crop your ' + wallet() + ' QR'); else { dialog.close(); input.click(); } }); // no picture yet: pick another file
+    dialog.addEventListener('cancel', event => { event.preventDefault(); close(); }); // Esc key
+    size?.addEventListener('input', () => { if (box) { box = around(max() * Number(size.value) / 100, box.x + box.s / 2, box.y + box.s / 2); draw(); } });
     stage.addEventListener('pointerdown', event => {
       if (!box || !frame.contains(event.target)) return;
       event.preventDefault();
@@ -298,7 +385,7 @@
       box = drag.resize ? fit({ ...b, s: Math.min(b.s + Math.max(dx, dy), W() - b.x, H() - b.y) }) : fit({ ...b, x: b.x + dx, y: b.y + dy });
       draw();
     });
-    const end = () => { if (drag) { drag = null; crop(); } };
+    const end = () => { drag = null; };
     stage.addEventListener('pointerup', end);
     stage.addEventListener('pointercancel', end);
   });

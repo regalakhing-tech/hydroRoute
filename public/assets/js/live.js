@@ -270,6 +270,18 @@
     }
 
     $$('[data-print]').forEach(b => b.addEventListener('click', () => window.print()));
+    // The security policy blocks style="" attributes, so chart bar sizes come from data attributes.
+    $$('[data-size-w]').forEach(e => { e.style.width = e.dataset.sizeW; });
+    $$('[data-size-h]').forEach(e => { e.style.height = e.dataset.sizeH; });
+    $$('[data-size-min]').forEach(e => { e.style.minWidth = e.dataset.sizeMin; });
+    // Feature [Report exports]: Downloads do not leave the page, so the button shows a spinner for a few seconds instead.
+    $$('a[data-download]').forEach(link => link.addEventListener('click', () => {
+        if (link.dataset.busy) return;
+        const before = [...link.childNodes], spin = document.createElement('span');
+        spin.className = 'size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent';
+        link.dataset.busy = 'yes'; link.setAttribute('aria-busy', 'true'); link.replaceChildren(spin, link.dataset.download);
+        setTimeout(() => { link.replaceChildren(...before); delete link.dataset.busy; link.removeAttribute('aria-busy'); }, 4000);
+    }));
 
     // Navigation badges (orders, messages, notices), refreshed every 20 seconds. A notice newer than the last one
     // this browser showed pops up once as a toast that opens the order.

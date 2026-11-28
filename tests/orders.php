@@ -75,7 +75,7 @@ $_POST = $form();
 $orders->submit();
 check(str_contains($flash()['message'], 'will not be done twice'), 'Network errors invite a safe retry with the same key');
 
-// --- GCash payment ------------------------------------------------------------------------------
+// --- E-wallet payment ------------------------------------------------------------------------------
 unset($db->errors['submit_order']);
 $png = tempnam(sys_get_temp_dir(), 'hr');
 file_put_contents($png, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='));
@@ -86,11 +86,14 @@ check(str_starts_with(Checkout::image($upload($png)), 'data:image/png;base64,iVB
 check(Checkout::image($upload($txt)) === '' && Checkout::image(null) === '' && Checkout::image(['error' => UPLOAD_ERR_INI_SIZE]) === ''
     && Checkout::image(['tmp_name' => $png, 'error' => UPLOAD_ERR_OK, 'size' => 2_000_001]) === '', 'Non-images, missing files and files over 2 MB are refused');
 $db->results['submit_order'] = ['ok' => true, 'data' => ['order_id' => O, 'order_no' => 'HMT-0009', 'status' => 'confirmed', 'version' => 1]];
-$_FILES = ['gcash_proof' => $upload($png)];
-$_POST = $form(['payment' => 'gcash', 'gcash_reference' => '1234 567 891011']);
+$_FILES = ['payment_proof' => $upload($png)];
+$_POST = $form(['payment' => 'maya', 'payment_reference' => '1234 567 891011']);
 $orders->submit();
 $p = $last('submit_order')[2]['p_payload'];
-check($p['payment_method'] === 'gcash' && $p['gcash_reference'] === '1234567891011' && str_starts_with($p['gcash_proof'], 'data:image/png;base64,'), 'GCash order sends the reference (spaces removed) and the screenshot');
+check($p['payment_method'] === 'maya' && $p['payment_reference'] === '1234567891011' && str_starts_with($p['payment_proof'], 'data:image/png;base64,'), 'E-wallet order sends the wallet, the reference (spaces removed) and the screenshot');
+$_POST = $form(['payment' => 'paypal']);
+$orders->submit();
+check(!isset($last('submit_order')[2]['p_payload']['payment_method']), 'An unknown payment choice is treated as cash');
 $_FILES = [];
 $_POST = $form();
 $orders->submit();
@@ -159,12 +162,13 @@ check(str_contains($page, '<option value="08:00">8:00 AM</option>') && str_conta
     'Checkout lists 5-minute delivery slots up to the cutoff with taken ones disabled');
 check(str_contains($page, '4 refills left on this date.') && str_contains($page, 'Wait for your turn') && !str_contains($page, 'ASAP'), 'Refills left and friendly queue wording shown');
 check(str_contains($page, 'Good to know') && str_contains($page, '15 minutes</strong> after ordering') && str_contains($page, '30 containers') && str_contains($page, '120 refills a day'), 'Checkout shows the station rules in plain words');
-check(!str_contains($page, 'value="gcash"'), 'No GCash option until the station uploads a QR');
-$db->tables['station_gcash'] = [['station_id' => S, 'qr_image' => 'data:image/png;base64,QRQR']];
+check(!str_contains($page, 'data-wallet-dialog') && !str_contains($page, 'value="gcash"'), 'No e-wallet option until the station uploads a QR');
+$db->tables['station_wallets'] = [['station_id' => S, 'wallet' => 'gotyme', 'qr_image' => 'data:image/png;base64,GOQR'], ['station_id' => S, 'wallet' => 'gcash', 'qr_image' => 'data:image/png;base64,QRQR']];
 $page = $ui->page('customer', 'checkout')->body;
-check(str_contains($page, 'enctype="multipart/form-data"') && str_contains($page, 'value="gcash"') && str_contains($page, 'src="data:image/png;base64,QRQR"')
-    && str_contains($page, 'name="gcash_reference"') && str_contains($page, 'name="gcash_proof"') && str_contains($page, 'data-gcash-panel'), 'Checkout offers GCash with the QR, reference and screenshot');
-unset($db->tables['station_gcash']);
+check(str_contains($page, 'enctype="multipart/form-data"') && str_contains($page, 'value="gcash"') && str_contains($page, 'value="gotyme"') && !str_contains($page, 'value="maya"')
+    && strpos($page, 'value="gcash"') < strpos($page, 'value="gotyme"') && str_contains($page, 'src="data:image/png;base64,QRQR"') && str_contains($page, 'data-wallet-qr="gotyme"')
+    && str_contains($page, 'name="payment_reference"') && str_contains($page, 'name="payment_proof"') && str_contains($page, 'data-wallet-dialog') && str_contains($page, 'pay ahead with GCash or GoTyme') && str_contains($page, 'Save QR to phone'), 'Checkout offers each wallet with a QR, in order, and a pay pop-up with the QR, reference and screenshot');
+unset($db->tables['station_wallets']);
 $db->results['get_station_availability'] = ['ok' => true, 'data' => ['accepting_asap' => true, 'can_book' => true, 'label' => 'Open now', 'preview' => []]];
 $_GET = ['station' => '99999999-9999-4999-8999-999999999999'];
 $db->tables['stations'][0]['id'] = S;

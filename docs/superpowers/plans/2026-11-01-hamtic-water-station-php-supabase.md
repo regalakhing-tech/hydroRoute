@@ -178,7 +178,7 @@ The station admin can accept, decline with a reason, or reply in the chat to sug
 
 ### Features outside this version
 
-Online payment gateways, live map tracking for customers, guaranteed shortest-route optimization, turn-by-turn navigation, road-distance routing services, chat attachments, SMS, credit accounts, container deposits, full inventory, accounting, native mobile apps, and nationwide operations remain outside scope. Multi-station registration within Hamtic, rider GPS distance during active trips, and SSTF stop ordering are included now. GCash is included as a manual e-wallet option (added 2026-11-29): the station uploads its GCash QR, the customer pays it and submits the reference number and a screenshot, and the station admin verifies the payment before preparation. No payment gateway or automatic confirmation is involved.
+Online payment gateways, live map tracking for customers, guaranteed shortest-route optimization, turn-by-turn navigation, road-distance routing services, chat attachments, SMS, credit accounts, container deposits, full inventory, accounting, native mobile apps, and nationwide operations remain outside scope. Multi-station registration within Hamtic, rider GPS distance during active trips, and SSTF stop ordering are included now. Manual e-wallet payment is included (added 2026-11-29): the station uploads a QR for each wallet it uses (GCash, Maya, GoTyme), the customer picks one at checkout, pays its QR in a pop-up and submits the reference number and a screenshot, and the station admin verifies the payment before preparation. No payment gateway or automatic confirmation is involved.
 
 The platform does not transfer orders, customers' payments, or driver assignments between stations automatically. Empty-container counts do not constitute a full inventory ledger. Hosted Supabase requires an internet connection; failed or uncertain writes need safe retry behavior.
 
@@ -308,8 +308,8 @@ This is a proposed logical schema, not an applied migration. Use UUIDs for ident
 | trip_orders | Station ID, trip, order, SSTF sequence, leg distance, manual-reorder reason, and active assignment state; preserve previous assignments |
 | rider_locations | Station ID, trip, rider, latitude, longitude, accuracy, and recorded time; written only during an active trip and deleted after 30 days |
 | delivery_attempts | Station ID, assigned stop, outcome, failure reason, empties, arrival latitude and longitude, GPS accuracy, measured distance, fee decision (unchanged, lowered, flagged, or fallback), actor, time, and idempotency key |
-| payments | Station ID, order and attempt, applied amount, tendered cash, change, reconciliation state, and verifying station admin; a verified GCash payment is recorded here when the admin confirms it |
-| station_gcash, gcash_proofs | The station's GCash QR image; each GCash order's reference number and payment screenshot (readable only by that station's admins) |
+| payments | Station ID, order and attempt, applied amount, tendered cash, change, reconciliation state, and verifying station admin; a verified e-wallet payment is recorded here when the admin confirms it |
+| station_wallets, payment_proofs | One QR image per wallet per station (GCash, Maya, GoTyme); each e-wallet order's reference number and payment screenshot (readable only by that station's admins) |
 | conversations | Station ID, customer, optional linked order, and created time; one conversation per customer and station (already in the applied migration) |
 | messages | Conversation, sender, body (plain text, up to 2,000 characters), kind (text, reservation card, or system), topic tag, optional order link, and created time |
 | read_receipts | Conversation, user, and last read time (already in the applied migration) |

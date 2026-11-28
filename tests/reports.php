@@ -44,6 +44,20 @@ $_GET = ['kind' => 'orders', 'start' => '2026-11-16', 'end' => '2026-11-16'];
 $csv = (new ReportController($db, $current))->export();
 check($csv->headers['Content-Type'] === 'text/csv; charset=utf-8' && str_contains($csv->headers['Content-Disposition'], 'hydroroute-orders-2026-11-16-to-2026-11-16.csv'), 'CSV download headers');
 check(str_contains($csv->body, "\"'=HYPERLINK(\"\"http://x\"\")\"") && str_contains($csv->body, '40.00'), 'CSV protects formula cells and shows pesos');
+$_GET['format'] = 'xlsx';
+$xlsx = (new ReportController($db, $current))->export();
+check(str_starts_with($xlsx->body, "PK\x03\x04") && str_contains($xlsx->body, 'xl/worksheets/sheet2.xml') && str_contains($xlsx->headers['Content-Disposition'], '.xlsx')
+    && str_contains($xlsx->body, 't="inlineStr"><is><t xml:space="preserve">=HYPERLINK(&quot;http://x&quot;)</t>'), 'Excel export is an xlsx whose text cells are never formulas');
+$_GET['format'] = 'pdf';
+$pdf = (new ReportController($db, $current))->export();
+check(str_starts_with($pdf->body, '%PDF-') && $pdf->headers['Content-Type'] === 'application/pdf' && str_contains($pdf->headers['Content-Disposition'], 'hydroroute-orders-2026-11-16-to-2026-11-16.pdf'), 'PDF export');
+$rank = App\Services\ReportExport::sections('orders', ['placed' => 6, 'by_status' => [], 'by_fulfillment' => [], 'by_product' => [], 'cancel_reasons' => [], 'daily' => [], 'date_basis' => '',
+    'by_barangay' => [['barangay' => 'Pickup', 'orders' => 3], ['barangay' => 'Calala', 'orders' => 1], ['barangay' => 'Guintas', 'orders' => 2]]]);
+check($rank['tables'][0]['rows'] === [[1, 'Guintas', 2, 2 / 3], [2, 'Calala', 1, 1 / 3]] && $rank['kpis'][5] === ['Top barangay', 'Guintas'], 'Barangays rank delivery orders only, most first, with their share');
+$db->results['get_station_report']['data']['by_barangay'] = [['barangay' => 'Guintas', 'orders' => 2], ['barangay' => 'Pickup', 'orders' => 1]];
+$page = $ui->page('station-admin', 'reports-orders')->body;
+check(str_contains($page, 'Barangay analytics') && str_contains($page, 'Top barangay') && str_contains($page, 'Orders per day') && str_contains($page, 'format=xlsx') && str_contains($page, 'format=pdf'), 'Orders report shows barangay analytics, a daily chart and Excel/PDF exports');
+unset($_GET['format']);
 
 $db->results['get_station_report'] = ['ok' => true, 'data' => ['kind' => 'deliveries', 'date_basis' => 'Trips by dispatch date.', 'trips' => 1, 'stops' => 2, 'delivered' => 1, 'failed' => 1, 'planned_km' => 3.1, 'traveled_km' => 4.2, 'avg_delivery_minutes' => 18,
     'failure_reasons' => [['reason' => 'Customer unavailable', 'attempts' => 1]], 'by_rider' => [['rider' => 'Rider One', 'trips' => 1, 'delivered' => 1, 'failed' => 1, 'units' => 3, 'cash_centavos' => 7000]],

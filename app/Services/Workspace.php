@@ -96,7 +96,7 @@ final class Workspace
             $booked = []; // Checkout still works; a taken time is then refused when the order is placed.
         }
         return ['station' => $station, 'availability' => is_array($availability) ? $availability : [], 'products' => $known, 'addresses' => $addresses,
-            'items' => $items, 'form' => $form, 'quote' => $quote, 'fees' => $fees, 'gcash' => $this->gcashQr($stationId),
+            'items' => $items, 'form' => $form, 'quote' => $quote, 'fees' => $fees, 'wallets' => $this->wallets($stationId),
             'booked' => ['slots' => array_values(array_filter((array) ($booked['slots'] ?? []), 'is_string')), 'refills_left' => (array) ($booked['refills_left'] ?? []),
                 'rules' => (array) ($booked['rules'] ?? [])]];
     }
@@ -222,21 +222,23 @@ final class Workspace
     {
         if (!is_string($id) || preg_match('/^[0-9a-f-]{36}$/D', $id) !== 1) return ['error_code' => 'not_found'];
         $order = $this->call('get_station_order', ['p_order_id' => $id], ['not_found']);
-        // Feature [GCash payment]: The reference and screenshot the customer sent (only this station's admins can read them).
-        if (($order['order']['payment_method'] ?? 'cash') === 'gcash') {
-            $order['gcash'] = $this->db->select('gcash_proofs', ['select' => 'reference,proof_image,created_at', 'order_id' => 'eq.' . $id], $this->token())[0] ?? null;
+        // Feature [E-wallet payment]: The reference and screenshot the customer sent (only this station's admins can read them).
+        if (($order['order']['payment_method'] ?? 'cash') !== 'cash') {
+            $order['proof'] = $this->db->select('payment_proofs', ['select' => 'reference,proof_image,created_at', 'order_id' => 'eq.' . $id], $this->token())[0] ?? null;
         }
         return $order;
     }
 
-    // Feature [GCash payment]: The station's GCash QR as a data URL, or null when it takes cash only (or before 20261129000100 is applied).
-    public function gcashQr(string $stationId): ?string
+    // Feature [E-wallet payment]: The station's wallet QRs as wallet => data URL, in display order; empty means cash only.
+    public function wallets(string $stationId): array
     {
         try {
-            return $this->db->select('station_gcash', ['select' => 'qr_image', 'station_id' => 'eq.' . $stationId], $this->token())[0]['qr_image'] ?? null;
+            $rows = $this->db->select('station_wallets', ['select' => 'wallet,qr_image', 'station_id' => 'eq.' . $stationId], $this->token());
         } catch (RuntimeException) {
-            return null;
+            return []; // before 20261129000200 is applied
         }
+        $qr = array_column($rows, 'qr_image', 'wallet');
+        return array_filter(array_map(static fn (string $w): ?string => $qr[$w] ?? null, array_combine(array_keys(Checkout::WALLETS), array_keys(Checkout::WALLETS))));
     }
 
     public function customers(string $search): array

@@ -101,28 +101,79 @@
             if(event.target.name==='date')buildSlots();
         });
     });
-    // Feature [GCash payment]: The QR and proof fields show (and are required) only when GCash is chosen.
-    document.querySelectorAll('[data-gcash-panel]').forEach(panel => {
-        const form = panel.closest('form');
-        const sync = () => {
-            const on = form.querySelector('[name="payment"]:checked')?.value === 'gcash';
-            panel.hidden = !on;
-            panel.querySelectorAll('[data-gcash-input]').forEach(e => { e.required = on; e.disabled = !on; });
+    // Feature [E-wallet payment]: With an e-wallet chosen, "Place order" first opens a pop-up with that wallet's QR, the amount,
+    // the reference field and the screenshot; the pop-up's own "Place order" sends the order with them.
+    document.querySelectorAll('[data-wallet-dialog]').forEach(dialog => {
+        const form = dialog.closest('form'), inputs = dialog.querySelectorAll('[data-wallet-input]');
+        const chosen = () => form.querySelector('[name="payment"]:checked');
+        const arm = on => inputs.forEach(e => { e.required = on; e.disabled = !on; }); // not sent, and not checked, for cash orders
+        const open = () => {
+            const radio = chosen();
+            dialog.querySelectorAll('[data-wallet-qr]').forEach(img => { img.hidden = img.dataset.walletQr !== radio.value; });
+            dialog.querySelectorAll('[data-wallet-name]').forEach(e => { e.textContent = radio.dataset.walletLabel; });
+            arm(true);
+            if (!dialog.open) dialog.showModal();
         };
-        form.addEventListener('change', event => { if (event.target.name === 'payment') sync(); });
-        sync();
+        arm(false);
+        form.querySelectorAll('button[type="submit"]:not([data-wallet-submit])').forEach(button => button.addEventListener('click', event => {
+            if ((chosen()?.value || 'cash') === 'cash') return;
+            event.preventDefault();
+            if (form.reportValidity()) open();
+        }));
+        dialog.addEventListener('close', () => { if (form.dataset.sent !== 'yes') arm(false); });
+        dialog.querySelectorAll('[data-wallet-back]').forEach(button => button.addEventListener('click', () => dialog.close()));
+        // "Save QR to phone": downloads the shown QR so a customer paying on the same phone can scan it from the gallery.
+        dialog.querySelector('[data-wallet-save]')?.addEventListener('click', () => {
+            const img = [...dialog.querySelectorAll('[data-wallet-qr]')].find(e => !e.hidden);
+            if (!img) return;
+            const type = (img.src.match(/^data:image\/(\w+)/) || [])[1] || 'png';
+            const name = `${dialog.dataset.stationName || 'Station'} ${chosen()?.dataset.walletLabel || 'wallet'} QR`.replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '-');
+            Object.assign(document.createElement('a'), {href: img.src, download: `${name}.${type === 'jpeg' ? 'jpg' : type}`}).click();
+        });
+        // The "Pay PHP …" pill follows the order total as the customer changes delivery or address.
+        const total = form.querySelector('[data-checkout-total]'), amount = dialog.querySelector('[data-wallet-amount]');
+        if (total && amount) { const copy = () => { amount.textContent = total.textContent.replace(/^PHP\s*/, 'PHP '); }; new MutationObserver(copy).observe(total, {childList: true, characterData: true, subtree: true}); copy(); }
+        if (dialog.hasAttribute('data-open') && (chosen()?.value || 'cash') !== 'cash') open(); // the server sent back a reference or screenshot error
     });
+    // A chosen screenshot shows as a thumbnail with its file name.
+    document.querySelectorAll('label input[type="file"]').forEach(input => {
+        const card = input.closest('label'), thumb = card.querySelector('[data-file-preview]');
+        if (!thumb || !window.URL?.createObjectURL) return;
+        input.addEventListener('change', () => {
+            const file = input.files[0];
+            if (thumb.src.startsWith('blob:')) URL.revokeObjectURL(thumb.src);
+            thumb.hidden = !file;
+            if (file) thumb.src = URL.createObjectURL(file);
+            card.querySelector('[data-file-empty]')?.toggleAttribute('hidden', !!file);
+            const name = card.querySelector('[data-file-name]');
+            if (name) name.textContent = file ? file.name : 'Attach payment screenshot';
+        });
+    });
+    // Upload feedback: spinner on the submit button and the [data-uploading] animations while the form is sent.
+    document.querySelectorAll('form[data-upload-form]').forEach(form => form.addEventListener('submit', event => setTimeout(() => {
+        if (event.defaultPrevented) return;
+        form.querySelectorAll('[data-uploading]').forEach(e => { e.hidden = false; });
+        form.querySelectorAll('button[type="submit"][data-busy-label]').forEach(button => {
+            const spin = document.createElement('span');
+            spin.className = 'size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent';
+            button.replaceChildren(spin, button.dataset.busyLabel);
+            button.setAttribute('aria-busy', 'true');
+        });
+    })));
+    // Back button after an upload shows the saved page, not a frozen spinner.
+    window.addEventListener('pageshow', event => { if (event.persisted && document.querySelector('form[data-upload-form]')) location.reload(); });
     // Phone screenshots are often 1-3 MB: send a JPEG of at most 1600 px instead (the server caps uploads at 2 MB).
     document.querySelectorAll('input[type="file"][data-shrink-image]').forEach(input => input.addEventListener('change', async () => {
         const file = input.files[0];
-        if (!file || !file.type.startsWith('image/') || file.size < 400000 || !window.DataTransfer || !window.createImageBitmap) return;
+        const accepted = /^image\/(jpeg|png|webp)$/.test(file?.type || '');
+        if (!file || (accepted && file.size < 400000) || !window.DataTransfer || !window.createImageBitmap) return; // other formats are converted to JPEG
         try {
             const bitmap = await createImageBitmap(file), scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
             const canvas = document.createElement('canvas');
             canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
             canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
             const blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.8));
-            if (!blob || blob.size >= file.size) return;
+            if (!blob || (accepted && blob.size >= file.size)) return;
             const list = new DataTransfer();
             list.items.add(new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', {type: 'image/jpeg'}));
             input.files = list.files;

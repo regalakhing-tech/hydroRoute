@@ -19,8 +19,8 @@ final class OrderController extends LiveController
             static function () use ($station, $items, $form): array {
                 if ($items === []) throw new \InvalidArgumentException('items');
                 $payload = Checkout::payload($items, $form);
-                // Feature [GCash payment]: The reference number and screenshot go with the order; the database checks both.
-                if ($form['payment'] === 'gcash') $payload += ['payment_method' => 'gcash', 'gcash_reference' => $form['gcash_reference'], 'gcash_proof' => Checkout::image($_FILES['gcash_proof'] ?? null)];
+                // Feature [E-wallet payment]: The wallet, reference number and screenshot go with the order; the database checks all three.
+                if ($form['payment'] !== 'cash') $payload += ['payment_method' => $form['payment'], 'payment_reference' => $form['payment_reference'], 'payment_proof' => Checkout::image($_FILES['payment_proof'] ?? null)];
                 return ['p_station_id' => self::uuid($station), 'p_payload' => $payload, 'p_request_key' => self::uuid($_POST['request_key'] ?? null)];
             },
             static fn (array $order): array => match ($order['status'] ?? '') {

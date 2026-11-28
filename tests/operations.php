@@ -71,17 +71,31 @@ $db->results['verify_payment'] = ['ok' => true, 'data' => ['state' => 'verified'
 $post(['payment_id' => PAY, 'expected_version' => '1', 'note' => 'Counted']);
 $ops->verifyPayment();
 check($last('verify_payment')[2]['p_payload'] === ['note' => 'Counted'], 'Cash verification');
-$db->results['verify_gcash_payment'] = ['ok' => true, 'data' => ['state' => 'verified']];
+$db->results['verify_wallet_payment'] = ['ok' => true, 'data' => ['state' => 'verified']];
 $post(['order_id' => OR1, 'expected_version' => '3']);
-$ops->verifyGcash();
-check($last('verify_gcash_payment')[2]['p_order_id'] === OR1 && $last('verify_gcash_payment')[2]['p_expected_version'] === 3 && str_contains($flash()['message'], 'GCash payment verified'), 'GCash verification');
-$db->results['save_station_gcash'] = ['ok' => true, 'data' => ['station_id' => ST, 'accepts_gcash' => false]];
-$post(['remove' => '1']);
-$ops->saveGcash();
-check(array_key_exists('p_qr_image', $last('save_station_gcash')[2]) && $last('save_station_gcash')[2]['p_qr_image'] === null && $last('save_station_gcash')[2]['p_station_id'] === ST, 'Removing the GCash QR sends null for the session station');
-$post([]);
-$ops->saveGcash();
-check($last('save_station_gcash')[2]['p_qr_image'] === '', 'A missing QR file reaches the database as empty, which refuses it');
+$ops->verifyWallet();
+check($last('verify_wallet_payment')[2]['p_order_id'] === OR1 && $last('verify_wallet_payment')[2]['p_expected_version'] === 3 && str_contains($flash()['message'], 'Payment verified'), 'E-wallet verification');
+$db->results['save_station_wallet'] = ['ok' => true, 'data' => ['station_id' => ST, 'wallet' => 'maya', 'accepts' => false]];
+$post(['wallet' => 'maya', 'remove' => '1']);
+$ops->saveWallet();
+$call = $last('save_station_wallet')[2];
+check(array_key_exists('p_qr_image', $call) && $call['p_qr_image'] === null && $call['p_wallet'] === 'maya' && $call['p_station_id'] === ST && str_contains($flash()['message'], 'Maya removed'), 'Removing a wallet QR sends null for that wallet and the session station');
+$calls = count($db->called('rpc', 'save_station_wallet'));
+$post(['wallet' => 'paypal']);
+$ops->saveWallet();
+check(count($db->called('rpc', 'save_station_wallet')) === $calls && $flash()['message'] === 'Check the form and try again.', 'An unknown wallet never reaches the database');
+$post(['wallet' => 'gotyme']);
+$ops->saveWallet();
+check($last('save_station_wallet')[2]['p_qr_image'] === '' && $last('save_station_wallet')[2]['p_wallet'] === 'gotyme', 'A missing QR file reaches the database as empty, which refuses it');
+// The crop pop-up uploads with fetch and asks for JSON, so it can show "Uploading" and "QR saved" without leaving the page.
+$_SERVER['HTTP_ACCEPT'] = 'application/json';
+$db->results['save_station_wallet'] = ['ok' => true, 'data' => ['station_id' => ST, 'wallet' => 'gcash', 'accepts' => true]];
+$post(['wallet' => 'gcash']);
+$json = json_decode($ops->saveWallet()->body, true);
+$db->results['save_station_wallet'] = ['ok' => false, 'error_code' => 'validation', 'field_errors' => ['qr_image' => 'Upload the GCash QR as a picture.'], 'data' => []];
+$failed = $ops->saveWallet();
+check($json['ok'] === true && str_contains($json['message'], 'GCash QR saved') && $failed->status === 422 && json_decode($failed->body, true)['message'] === 'Upload the GCash QR as a picture.', 'QR upload answers the pop-up in JSON, with the database message on failure');
+unset($_SERVER['HTTP_ACCEPT']);
 $db->results['set_customer_classification'] = ['ok' => true, 'data' => ['classification' => 'institution']];
 $post(['customer_id' => OR1, 'classification' => 'institution', 'expected_version' => '']);
 $ops->classify();
@@ -147,17 +161,18 @@ $page = $ui->page('station-admin', 'orders')->body;
 check(str_contains($page, 'Priority score') && str_contains($page, 'Overdue') && str_contains($page, 'href="/station-admin/orders?order=' . OR1 . '"') && str_contains($page, 'data-poll-version="' . Workspace::fingerprint($queue) . '"'), 'Queue shows priority, overdue and order links');
 check(str_contains($page, 'action="/station-admin/payments/verify"') && str_contains($page, 'action="/station-admin/orders/fee-review"') && str_contains($page, 'action="/station-admin/orders/complete"'), 'Order panel offers cash verification, fee review and completion');
 $cashOrder = $db->results['get_station_order'];
-$db->results['get_station_order']['data']['order'] = ['status' => 'confirmed', 'payment_method' => 'gcash'] + $cashOrder['data']['order'];
+$db->results['get_station_order']['data']['order'] = ['status' => 'confirmed', 'payment_method' => 'maya'] + $cashOrder['data']['order'];
 $db->results['get_station_order']['data']['payment'] = null;
-$db->tables['gcash_proofs'] = [['order_id' => OR1, 'reference' => '1234567891011', 'proof_image' => 'data:image/jpeg;base64,PROOF', 'created_at' => '2026-11-29T01:00:00+00:00']];
+$db->tables['payment_proofs'] = [['order_id' => OR1, 'reference' => '1234567891011', 'proof_image' => 'data:image/jpeg;base64,PROOF', 'created_at' => '2026-11-29T01:00:00+00:00']];
 $page = $ui->page('station-admin', 'orders')->body;
-check(str_contains($page, '1234567891011') && str_contains($page, 'src="data:image/jpeg;base64,PROOF"') && str_contains($page, 'action="/station-admin/payments/verify-gcash"')
-    && !str_contains($page, 'action="/station-admin/orders/start"'), 'Unverified GCash order shows the proof and Verify, and hides Start preparing');
+check(str_contains($page, '1234567891011') && str_contains($page, 'src="data:image/jpeg;base64,PROOF"') && str_contains($page, 'action="/station-admin/payments/verify-wallet"')
+    && str_contains($page, 'Verify Maya payment') && !str_contains($page, 'action="/station-admin/orders/start"'), 'Unverified Maya order shows the proof and Verify, and hides Start preparing');
 $db->results['get_station_order'] = $cashOrder;
-$db->tables['station_gcash'] = [['station_id' => ST, 'qr_image' => 'data:image/png;base64,MYQR']];
+$db->tables['station_wallets'] = [['station_id' => ST, 'wallet' => 'gcash', 'qr_image' => 'data:image/png;base64,MYQR'], ['station_id' => ST, 'wallet' => 'gotyme', 'qr_image' => 'data:image/png;base64,GOQR']];
 $page = $ui->page('station-admin', 'settings-profile')->body;
-check(str_contains($page, 'action="/station-admin/settings/gcash"') && str_contains($page, 'enctype="multipart/form-data"') && str_contains($page, 'src="data:image/png;base64,MYQR"')
-    && str_contains($page, 'Stop taking GCash') && str_contains($page, 'data-crop-qr="#qr-cropper"') && str_contains($page, 'data-qr-handle'), 'Station profile shows the GCash QR with replace, crop and remove');
+check(str_contains($page, 'action="/station-admin/settings/wallet"') && str_contains($page, 'enctype="multipart/form-data"') && str_contains($page, 'src="data:image/png;base64,MYQR"') && str_contains($page, 'src="data:image/png;base64,GOQR"')
+    && substr_count($page, 'data-crop-qr="#qr-crop-dialog"') === 3 && str_contains($page, 'data-wallet-name="Maya"') && str_contains($page, '2 of 3 active') && substr_count($page, 'Replace QR') === 2
+    && str_contains($page, 'Upload QR') && str_contains($page, 'data-qr-handle') && str_contains($page, 'data-qr-view="done"') && str_contains($page, 'Remove the GoTyme QR?'), 'Station profile shows a card per wallet with upload, replace, remove and the shared crop pop-up');
 $db->results['get_dispatch_queue'] = ['ok' => true, 'data' => ['ready_delivery' => [], 'ready_pickup' => [], 'collected' => [], 'delivered' => [], 'reviews' => [],
     'riders' => [['id' => RID, 'name' => 'Rider One', 'vehicle' => 'Tricycle', 'plate_number' => 'ANT 1', 'capacity' => 15, 'enabled' => true, 'free' => true, 'version' => 1, 'trips_today' => 0]],
     'trips' => [], 'payments' => []]];
@@ -190,6 +205,22 @@ $tripData['stops'] = [$stopRow];
 $db->results['get_trip'] = ['ok' => true, 'data' => $tripData];
 $page = $ui->page('rider', 'trip')->body;
 check(str_contains($page, 'action="/rider/trips/result"') && str_contains($page, 'PHP 65.00') && str_contains($page, 'value="failed"'), 'After arrival: delivered and failed forms with the lowered amount');
+check(str_contains($page, 'Cash on delivery · PHP 65.00') && str_contains($page, 'id="cash-received"') && str_contains($page, 'PHP 65.00 cash to collect') && !str_contains($page, 'paid online'), 'A cash stop says how much cash to collect');
+// Feature [Payment on the trip]: an e-wallet stop is marked paid, asks for no cash, and the next stop shows its own payment.
+$paid = $stopRow; $paid['attempt']['amount_due_centavos'] = 0; $paid['order']['amount_due_centavos'] = 0; $paid['order']['payment_method'] = 'gcash';
+$after = $stopRow; $after['id'] = KEY; $after['sequence'] = 2; $after['state'] = 'pending'; $after['attempt'] = null; $after['order']['customer_name'] = 'Ben Next'; $after['order']['payment_method'] = 'cash';
+$tripData['stops'] = [$paid, $after];
+$db->results['get_trip'] = ['ok' => true, 'data' => $tripData];
+$page = $ui->page('rider', 'trip')->body;
+check(str_contains($page, 'Paid · GCash') && str_contains($page, 'No cash to collect') && str_contains($page, 'name="tendered" value="0"') && !str_contains($page, 'id="cash-received"')
+    && str_contains($page, '1 paid online') && str_contains($page, 'PHP 70.00 cash to collect') && str_contains($page, 'Cash · PHP 70.00') && str_contains($page, 'It was paid online.'), 'An e-wallet stop is marked paid with no cash form; the next cash stop shows its amount');
+$login('station-admin');
+$_GET = ['trip' => TRIP];
+$page = $ui->page('station-admin', 'trip')->body;
+check(str_contains($page, '<th scope="col">Payment</th>') && str_contains($page, 'Paid · GCash') && str_contains($page, 'Cash · PHP 70.00') && str_contains($page, 'Paid by e-wallet'), 'Owner trip page shows how each stop is paid');
+$login('rider');
+$_GET = [];
+$tripData['stops'] = [$stopRow];
 $db->results['get_trip'] = ['ok' => true, 'data' => ['trip' => null]];
 $page = $ui->page('rider', 'trip')->body;
 check(str_contains($page, 'No trip assigned') && str_contains($page, 'data-poll-url="/rider/trips/current"') && str_contains($page, 'data-poll-version="none"'), 'Rider without a trip waits for one');
